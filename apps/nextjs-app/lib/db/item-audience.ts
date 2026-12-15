@@ -1,24 +1,7 @@
 import "server-only";
 
-import {
-  db,
-  itemLibraries,
-  items,
-  sessions,
-  userEmbeddings,
-  users,
-} from "@streamystats/database";
-import {
-  and,
-  cosineDistance,
-  desc,
-  eq,
-  isNotNull,
-  or,
-  type SQL,
-  sql,
-} from "drizzle-orm";
-import { getStatisticsExclusions } from "./exclusions";
+import { db } from "@streamystats/database";
+import { sql } from "drizzle-orm";
 
 export interface ItemAudienceMember {
   userId: string;
@@ -45,102 +28,110 @@ export async function getItemAudience({
   itemId: string;
   limit?: number;
 }): Promise<ItemAudienceMember[]> {
-  const [item] = await db
-    .select({
-      embedding: items.embedding,
-      libraryId: items.libraryId,
-      type: items.type,
-    })
-    .from(items)
-    .where(
-      and(
-        eq(items.serverId, serverId),
-        eq(items.id, itemId),
-        isNotNull(items.embedding),
-      ),
-    )
-    .limit(1);
+  // Fetch the item's dimension, accessible libraries, and server user
+  // exclusions in one tiny query without transferring the full vector.
+  const metaRows = await db.execute<{
+    dims: number;
+    library_ids: string[];
+    excluded_user_ids: string[] | null;
+  }>(sql`
+    SELECT
+      bit_length(i.embedding_bits)::int AS dims,
+      ARRAY(
+        SELECT DISTINCT lib_id FROM (
+          SELECT i.library_id AS lib_id
+          UNION ALL
+          SELECT il.library_id
+          FROM item_libraries il
+          WHERE il.server_id = ${serverId} AND il.item_id = i.id
+        ) libs
+      ) AS library_ids,
+      s.excluded_user_ids
+    FROM items i
+    JOIN servers s ON s.id = i.server_id
+    WHERE i.server_id = ${serverId}
+      AND i.id = ${itemId}
+      AND i.type IN ('Movie', 'Series')
+      AND i.embedding_bits IS NOT NULL
+    LIMIT 1
+  `);
 
-  if (!item?.embedding || (item.type !== "Movie" && item.type !== "Series")) {
+  const meta = metaRows[0];
+  if (!meta?.dims) {
     return [];
   }
 
-  const [recordedLibraries, { usersTableExclusion }] = await Promise.all([
-    db
-      .select({ libraryId: itemLibraries.libraryId })
-      .from(itemLibraries)
-      .where(
-        and(
-          eq(itemLibraries.serverId, serverId),
-          eq(itemLibraries.itemId, itemId),
-        ),
-      ),
-    getStatisticsExclusions(serverId),
-  ]);
+  const dimsRaw = sql.raw(String(meta.dims));
+  const libraryIds = meta.library_ids ?? [];
+  const excludedUserIds = meta.excluded_user_ids ?? [];
 
-  const libraryIds = [
-    ...new Set([
-      item.libraryId,
-      ...recordedLibraries.map((row) => row.libraryId),
-    ]),
-  ];
   const libraryArray = sql`ARRAY[${sql.join(
     libraryIds.map((id) => sql`${id}`),
     sql`, `,
   )}]::text[]`;
-  // A great match is no use to someone who can't open the item's library.
-  const canOpenItem = or(
-    eq(users.isAdministrator, true),
-    eq(users.enableAllFolders, true),
-    sql`${users.enabledFolders} && ${libraryArray}`,
-  );
+  const excludedClause =
+    excludedUserIds.length > 0
+      ? sql`AND NOT (u.id = ANY(ARRAY[${sql.join(
+          excludedUserIds.map((id) => sql`${id}`),
+          sql`, `,
+        )}]::text[]))`
+      : sql``;
 
-  const hasWatched = sql<boolean>`EXISTS (
-    SELECT 1 FROM ${sessions}
-    WHERE ${sessions.serverId} = ${serverId}
-      AND ${sessions.userId} = ${users.id}
-      AND (${sessions.itemId} = ${itemId} OR ${sessions.seriesId} = ${itemId})
-  )`;
-  const similarity = sql<number>`1 - (${cosineDistance(
-    userEmbeddings.embedding,
-    item.embedding,
-  )})`;
+  // Ordering directly by the typed `<=>` expression against an InitPlan scalar
+  // subquery enables the partial HNSW index (`user_embeddings_embedding_idx`).
+  const targetVec = sql`(SELECT embedding::vector(${dimsRaw}) FROM items WHERE server_id = ${serverId} AND id = ${itemId} LIMIT 1)`;
 
-  const conditions: SQL[] = [
-    eq(userEmbeddings.serverId, serverId),
-    eq(users.isDisabled, false),
-    sql`vector_dims(${userEmbeddings.embedding}) = ${item.embedding.length}`,
-  ];
-  if (canOpenItem) conditions.push(canOpenItem);
-  if (usersTableExclusion) conditions.push(usersTableExclusion);
+  const rows = await db.execute<{
+    userId: string;
+    userName: string;
+    distance: number;
+    hasWatched: boolean;
+  }>(sql`
+    SELECT
+      u.id AS "userId",
+      u.name AS "userName",
+      (ue.embedding::vector(${dimsRaw})) <=> (${targetVec}) AS distance,
+      (
+        EXISTS (
+          SELECT 1 FROM sessions s
+          WHERE s.server_id = ${serverId}
+            AND s.user_id = u.id
+            AND s.item_id = ${itemId}
+        )
+        OR EXISTS (
+          SELECT 1 FROM sessions s
+          WHERE s.server_id = ${serverId}
+            AND s.user_id = u.id
+            AND s.series_id = ${itemId}
+        )
+      ) AS "hasWatched"
+    FROM user_embeddings ue
+    JOIN users u
+      ON u.id = ue.user_id
+      AND u.server_id = ue.server_id
+    WHERE ue.server_id = ${serverId}
+      AND vector_dims(ue.embedding) = ${dimsRaw}
+      AND u.is_disabled = false
+      AND (
+        u.is_administrator = true
+        OR u.enable_all_folders = true
+        OR u.enabled_folders && ${libraryArray}
+      )
+      ${excludedClause}
+    ORDER BY (ue.embedding::vector(${dimsRaw})) <=> (${targetVec}) ASC
+    LIMIT ${limit}
+  `);
 
-  const rows = await db
-    .select({
-      userId: users.id,
-      userName: users.name,
-      similarity,
-      hasWatched,
-    })
-    .from(userEmbeddings)
-    .innerJoin(
-      users,
-      and(
-        eq(users.id, userEmbeddings.userId),
-        eq(users.serverId, userEmbeddings.serverId),
-      ),
-    )
-    .where(and(...conditions))
-    .orderBy(desc(similarity))
-    .limit(limit);
-
-  // Filtered here, not in SQL: Postgres may evaluate a distance filter before
-  // the dimension check and fail on a profile from another embedding model.
   return rows
     .map((row) => ({
       userId: row.userId,
       userName: row.userName,
-      similarity: Number(row.similarity),
+      similarity: 1 - Number(row.distance),
       hasWatched: Boolean(row.hasWatched),
     }))
-    .filter((member) => member.similarity > MIN_AUDIENCE_SIMILARITY);
+    .filter(
+      (member) =>
+        Number.isFinite(member.similarity) &&
+        member.similarity > MIN_AUDIENCE_SIMILARITY,
+    );
 }

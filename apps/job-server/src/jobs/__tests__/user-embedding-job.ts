@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   closeConnection,
   db,
+  hiddenRecommendations,
   items,
   libraries,
   servers,
@@ -45,55 +46,49 @@ try {
   for (const [serverIndex, server] of fixtures.entries()) {
     const userId = randomUUID();
     const now = new Date();
-    await db
-      .insert(users)
-      .values({
-        id: userId,
-        serverId: server.id,
-        name: "Viewer",
-        lastActivityDate: now,
-      });
-    await db
-      .insert(libraries)
-      .values({
-        id: libraryId,
-        serverId: server.id,
-        name: "Media",
-        type: "Mixed",
-      });
+    await db.insert(users).values({
+      id: userId,
+      serverId: server.id,
+      name: "Viewer",
+      lastActivityDate: now,
+    });
+    await db.insert(libraries).values({
+      id: libraryId,
+      serverId: server.id,
+      name: "Media",
+      type: "Mixed",
+    });
     const embedding = serverIndex === 0 ? [1, 0, 0] : [0, 1, 0];
-    await db
-      .insert(items)
-      .values(
-        [
-          ...movies.map((id) => ({
-            id,
-            name: "Movie",
-            type: "Movie",
-            isFolder: false,
-          })),
-          ...series.map(({ id }) => ({
-            id,
-            name: "Series",
-            type: "Series",
-            isFolder: true,
-          })),
-          ...series.map(({ id, episodeId }) => ({
-            id: episodeId,
-            name: "Episode",
-            type: "Episode",
-            isFolder: false,
-            seriesId: id,
-          })),
-        ].map((item) => ({
-          ...item,
-          serverId: server.id,
-          libraryId,
-          embedding,
-          runtimeTicks,
-          rawData: {},
+    await db.insert(items).values(
+      [
+        ...movies.map((id) => ({
+          id,
+          name: "Movie",
+          type: "Movie",
+          isFolder: false,
         })),
-      );
+        ...series.map(({ id }) => ({
+          id,
+          name: "Series",
+          type: "Series",
+          isFolder: true,
+        })),
+        ...series.map(({ id, episodeId }) => ({
+          id: episodeId,
+          name: "Episode",
+          type: "Episode",
+          isFolder: false,
+          seriesId: id,
+        })),
+      ].map((item) => ({
+        ...item,
+        serverId: server.id,
+        libraryId,
+        embedding,
+        runtimeTicks,
+        rawData: {},
+      })),
+    );
     await db.insert(sessions).values(
       [
         ...movies.map((itemId) => ({ itemId, seriesId: null })),
@@ -145,6 +140,40 @@ try {
         .update(userEmbeddings)
         .set({ embedding: [1, 0, 0, 0] })
         .where(eq(userEmbeddings.id, profile.id));
+    } else {
+      const hiddenMovieId = randomUUID();
+      await db.insert(items).values({
+        id: hiddenMovieId,
+        serverId: server.id,
+        libraryId,
+        name: "Hidden Movie",
+        type: "Movie",
+        isFolder: false,
+        embedding: [0, 0, 1],
+        runtimeTicks,
+        rawData: {},
+      });
+      await db.insert(hiddenRecommendations).values({
+        serverId: server.id,
+        userId,
+        itemId: hiddenMovieId,
+      });
+      await calculateUserEmbeddingsJob({
+        id: randomUUID(),
+        name: USER_EMBEDDING_JOB_NAME,
+        data: { serverId: server.id },
+        retryCount: 0,
+        expireInSeconds: 60,
+        heartbeatSeconds: null,
+        signal: new AbortController().signal,
+      });
+      const [adjusted] = await db
+        .select()
+        .from(userEmbeddings)
+        .where(eq(userEmbeddings.serverId, server.id));
+      assert.ok(adjusted);
+      assert.equal(adjusted.itemCount, 6);
+      assert.ok((adjusted.embedding[2] ?? 0) < -0.15);
     }
   }
   console.log("taste profile regressions passed");
