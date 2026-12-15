@@ -52,25 +52,25 @@ function getSimilarityCellTone(similarity: number | null): {
     };
   }
 
-  if (similarity >= 0.9) {
+  if (similarity >= 0.6) {
     return {
       className: "border-purple-700 bg-purple-700 text-white",
     };
   }
 
-  if (similarity >= 0.8) {
+  if (similarity >= 0.45) {
     return {
       className: "border-emerald-700 bg-emerald-700 text-white",
     };
   }
 
-  if (similarity >= 0.6) {
+  if (similarity >= 0.25) {
     return {
       className: "border-blue-700 bg-blue-700 text-white",
     };
   }
 
-  if (similarity < 0.2) {
+  if (similarity < 0.1) {
     return {
       className: "border-zinc-800 bg-zinc-800 text-white",
     };

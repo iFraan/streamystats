@@ -3430,6 +3430,27 @@ export declare const items: import("drizzle-orm/pg-core").PgTableWithColumns<{
         }, {}, {
             pgColumnBuilderBrand: "PgCustomColumnBuilderBrand";
         }>;
+        embeddingBits: import("drizzle-orm/pg-core").PgColumn<{
+            name: "embedding_bits";
+            tableName: "items";
+            dataType: "custom";
+            columnType: "PgCustomColumn";
+            data: string;
+            driverParam: string;
+            notNull: false;
+            hasDefault: true;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: undefined;
+            baseColumn: never;
+            identity: undefined;
+            generated: {
+                type: "always";
+            };
+        }, {}, {
+            pgColumnBuilderBrand: "PgCustomColumnBuilderBrand";
+        }>;
         processed: import("drizzle-orm/pg-core").PgColumn<{
             name: "processed";
             tableName: "items";
@@ -6608,6 +6629,100 @@ export declare const userEmbeddings: import("drizzle-orm/pg-core").PgTableWithCo
     };
     dialect: "pg";
 }>;
+export declare const serverEmbeddingStats: import("drizzle-orm/pg-core").PgTableWithColumns<{
+    name: "server_embedding_stats";
+    schema: undefined;
+    columns: {
+        serverId: import("drizzle-orm/pg-core").PgColumn<{
+            name: "server_id";
+            tableName: "server_embedding_stats";
+            dataType: "number";
+            columnType: "PgInteger";
+            data: number;
+            driverParam: string | number;
+            notNull: true;
+            hasDefault: false;
+            isPrimaryKey: true;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: undefined;
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {}>;
+        catalogMean: import("drizzle-orm/pg-core").PgColumn<{
+            name: "catalog_mean";
+            tableName: "server_embedding_stats";
+            dataType: "custom";
+            columnType: "PgCustomColumn";
+            data: number[];
+            driverParam: string;
+            notNull: true;
+            hasDefault: false;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: undefined;
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {
+            pgColumnBuilderBrand: "PgCustomColumnBuilderBrand";
+        }>;
+        itemCount: import("drizzle-orm/pg-core").PgColumn<{
+            name: "item_count";
+            tableName: "server_embedding_stats";
+            dataType: "number";
+            columnType: "PgInteger";
+            data: number;
+            driverParam: string | number;
+            notNull: true;
+            hasDefault: true;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: undefined;
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {}>;
+        dimensions: import("drizzle-orm/pg-core").PgColumn<{
+            name: "dimensions";
+            tableName: "server_embedding_stats";
+            dataType: "number";
+            columnType: "PgInteger";
+            data: number;
+            driverParam: string | number;
+            notNull: true;
+            hasDefault: false;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: undefined;
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {}>;
+        updatedAt: import("drizzle-orm/pg-core").PgColumn<{
+            name: "updated_at";
+            tableName: "server_embedding_stats";
+            dataType: "date";
+            columnType: "PgTimestamp";
+            data: Date;
+            driverParam: string;
+            notNull: true;
+            hasDefault: true;
+            isPrimaryKey: false;
+            isAutoincrement: false;
+            hasRuntimeDefault: false;
+            enumValues: undefined;
+            baseColumn: never;
+            identity: undefined;
+            generated: undefined;
+        }, {}, {}>;
+    };
+    dialect: "pg";
+}>;
 export declare const itemLibraries: import("drizzle-orm/pg-core").PgTableWithColumns<{
     name: "item_libraries";
     schema: undefined;
@@ -6736,6 +6851,9 @@ export declare const userEmbeddingsRelations: import("drizzle-orm").Relations<"u
     user: import("drizzle-orm").One<"users", true>;
     server: import("drizzle-orm").One<"servers", true>;
 }>;
+export declare const serverEmbeddingStatsRelations: import("drizzle-orm").Relations<"server_embedding_stats", {
+    server: import("drizzle-orm").One<"servers", true>;
+}>;
 export declare const watchlistsRelations: import("drizzle-orm").Relations<"watchlists", {
     server: import("drizzle-orm").One<"servers", true>;
     items: import("drizzle-orm").Many<"watchlist_items">;
@@ -6791,4 +6909,6 @@ export type ItemPerson = typeof itemPeople.$inferSelect;
 export type NewItemPerson = typeof itemPeople.$inferInsert;
 export type UserEmbedding = typeof userEmbeddings.$inferSelect;
 export type NewUserEmbedding = typeof userEmbeddings.$inferInsert;
+export type ServerEmbeddingStats = typeof serverEmbeddingStats.$inferSelect;
+export type NewServerEmbeddingStats = typeof serverEmbeddingStats.$inferInsert;
 //# sourceMappingURL=schema.d.ts.map

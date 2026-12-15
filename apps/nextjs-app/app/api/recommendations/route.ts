@@ -10,10 +10,7 @@ import {
   resolveServer,
   type ServerIdentifier,
 } from "@/lib/db/server-resolver";
-import {
-  getSimilarStatistics,
-  type RecommendationItem,
-} from "@/lib/db/similar-statistics";
+import { getSimilarStatistics } from "@/lib/db/similar-statistics";
 import { authenticateByName } from "@/lib/jellyfin-auth";
 import { getInternalUrl } from "@/lib/server-url";
 
@@ -310,44 +307,16 @@ async function buildRecommendationsResponse(args: {
 }) {
   const { server, user, viewerUserId, params, timeWindow } = args;
 
-  const fetchLimit = Math.min(200, Math.max(params.limit * 4, params.limit));
-
-  // Fetch from appropriate sources based on type
-  let movieResults: RecommendationItem[] = [];
-  let seriesResults: RecommendationItem[] = [];
-
-  if (params.type === "Movie" || params.type === "all") {
-    movieResults = await getSimilarStatistics({
-      serverId: server.id,
-      userId: user.id,
-      limit: fetchLimit,
-      type: "Movie",
-      viewerUserId,
-      timeWindow,
-      // Explained below, only for the items that make the cut.
-      includeBasedOn: false,
-    });
-  }
-
-  if (params.type === "Series" || params.type === "all") {
-    seriesResults = await getSimilarStatistics({
-      serverId: server.id,
-      userId: user.id,
-      limit: fetchLimit,
-      type: "Series",
-      viewerUserId,
-      timeWindow,
-      // Explained below, only for the items that make the cut.
-      includeBasedOn: false,
-    });
-  }
-
-  // Combine and sort by similarity (both types have compatible structure)
-  const combined = [...movieResults, ...seriesResults].sort(
-    (a, b) => b.similarity - a.similarity,
-  );
-
-  const limitedResults = combined.slice(0, params.limit);
+  const limitedResults = await getSimilarStatistics({
+    serverId: server.id,
+    userId: user.id,
+    limit: params.limit,
+    type: params.type,
+    viewerUserId,
+    timeWindow,
+    // Explained below, only for the items that make the cut.
+    includeBasedOn: false,
+  });
 
   // Return IDs-only format for Jellyfin API integration
   if (params.format === "ids") {

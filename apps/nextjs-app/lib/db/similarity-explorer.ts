@@ -2,26 +2,8 @@
 
 import "server-only";
 
-import {
-  db,
-  type Item,
-  items,
-  sessions,
-  userEmbeddings,
-} from "@streamystats/database";
-import {
-  and,
-  asc,
-  cosineDistance,
-  desc,
-  eq,
-  ilike,
-  inArray,
-  isNotNull,
-  isNull,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { db, type Item } from "@streamystats/database";
+import { type SQL, sql } from "drizzle-orm";
 import type {
   SimilarityExplorerSortOrder,
   SimilarityExplorerType,
@@ -30,24 +12,6 @@ import type {
 import { getStatisticsExclusions } from "./exclusions";
 
 const PER_PAGE = 20;
-
-const similarityExplorerItemSelect = {
-  id: items.id,
-  name: items.name,
-  type: items.type,
-  productionYear: items.productionYear,
-  primaryImageTag: items.primaryImageTag,
-  primaryImageThumbTag: items.primaryImageThumbTag,
-  primaryImageLogoTag: items.primaryImageLogoTag,
-  backdropImageTags: items.backdropImageTags,
-  seriesId: items.seriesId,
-  seriesPrimaryImageTag: items.seriesPrimaryImageTag,
-  parentBackdropItemId: items.parentBackdropItemId,
-  parentBackdropImageTags: items.parentBackdropImageTags,
-  parentThumbItemId: items.parentThumbItemId,
-  parentThumbImageTag: items.parentThumbImageTag,
-  imageBlurHashes: items.imageBlurHashes,
-} as const;
 
 export type SimilarityExplorerCardItem = Pick<
   Item,
@@ -67,6 +31,26 @@ export type SimilarityExplorerCardItem = Pick<
   | "parentThumbImageTag"
   | "imageBlurHashes"
 >;
+
+type SimilarityExplorerRawRow = {
+  id: string;
+  name: string;
+  type: string;
+  production_year: number | null;
+  primary_image_tag: string | null;
+  primary_image_thumb_tag: string | null;
+  primary_image_logo_tag: string | null;
+  backdrop_image_tags: string[] | null;
+  series_id: string | null;
+  series_primary_image_tag: string | null;
+  parent_backdrop_item_id: string | null;
+  parent_backdrop_image_tags: string[] | null;
+  parent_thumb_item_id: string | null;
+  parent_thumb_image_tag: string | null;
+  image_blur_hashes: Item["imageBlurHashes"];
+  similarity: number;
+  watched: boolean;
+};
 
 export interface SimilarityExplorerItem {
   item: SimilarityExplorerCardItem;
@@ -102,6 +86,30 @@ function emptyResponse({
   };
 }
 
+function mapExplorerRow(row: SimilarityExplorerRawRow): SimilarityExplorerItem {
+  return {
+    item: {
+      id: row.id,
+      name: row.name,
+      type: row.type,
+      productionYear: row.production_year,
+      primaryImageTag: row.primary_image_tag,
+      primaryImageThumbTag: row.primary_image_thumb_tag,
+      primaryImageLogoTag: row.primary_image_logo_tag,
+      backdropImageTags: row.backdrop_image_tags,
+      seriesId: row.series_id,
+      seriesPrimaryImageTag: row.series_primary_image_tag,
+      parentBackdropItemId: row.parent_backdrop_item_id,
+      parentBackdropImageTags: row.parent_backdrop_image_tags,
+      parentThumbItemId: row.parent_thumb_item_id,
+      parentThumbImageTag: row.parent_thumb_image_tag,
+      imageBlurHashes: row.image_blur_hashes,
+    },
+    similarity: Number(row.similarity),
+    watched: Boolean(row.watched),
+  };
+}
+
 export async function getSimilarityExplorerItems({
   serverId,
   userId,
@@ -121,124 +129,160 @@ export async function getSimilarityExplorerItems({
   type: SimilarityExplorerType;
   watched: SimilarityExplorerWatched;
 }): Promise<SimilarityExplorerResponse> {
-  const userProfile = await db
-    .select({ embedding: userEmbeddings.embedding })
-    .from(userEmbeddings)
-    .where(
-      and(
-        eq(userEmbeddings.serverId, serverId),
-        eq(userEmbeddings.userId, userId),
-      ),
-    )
-    .limit(1);
+  const [profileDimRows, { itemLibraryExclusion }] = await Promise.all([
+    db.execute<{ dims: number }>(sql`
+      SELECT vector_dims(embedding)::int AS dims
+      FROM user_embeddings
+      WHERE server_id = ${serverId}
+        AND user_id = ${userId}
+        AND vector_norm(embedding) > 0
+      LIMIT 1
+    `),
+    getStatisticsExclusions(serverId, viewerUserId),
+  ]);
 
-  const profileVector = userProfile[0]?.embedding;
-  if (!profileVector) {
+  const dims = profileDimRows[0]?.dims;
+  if (typeof dims !== "number" || dims <= 0) {
     return emptyResponse({ page, status: "missing-profile" });
   }
 
-  const { itemLibraryExclusion } = await getStatisticsExclusions(
-    serverId,
-    viewerUserId,
-  );
-  const watchedItems = db
-    .selectDistinct({ itemId: sessions.itemId })
-    .from(sessions)
-    .where(
-      and(
-        eq(sessions.serverId, serverId),
-        eq(sessions.userId, userId),
-        isNotNull(sessions.itemId),
-      ),
-    )
-    .union(
-      db
-        .selectDistinct({ itemId: sessions.seriesId })
-        .from(sessions)
-        .where(
-          and(
-            eq(sessions.serverId, serverId),
-            eq(sessions.userId, userId),
-            isNotNull(sessions.seriesId),
-          ),
-        ),
-    )
-    .as("watched_items");
-  const similarity = sql<number>`1 - (${cosineDistance(
-    items.embedding,
-    profileVector,
-  )})`;
-  const conditions: SQL[] = [
-    eq(items.serverId, serverId),
-    inArray(items.type, ["Movie", "Series"]),
-    isNull(items.deletedAt),
-    isNotNull(items.embedding),
-  ];
-
-  if (itemLibraryExclusion) {
-    conditions.push(itemLibraryExclusion);
-  }
-  if (search) {
-    conditions.push(ilike(items.name, `%${search}%`));
-  }
-  if (type !== "all") {
-    conditions.push(eq(items.type, type));
-  }
-  if (watched === "watched") {
-    conditions.push(isNotNull(watchedItems.itemId));
-  } else if (watched === "unwatched") {
-    conditions.push(isNull(watchedItems.itemId));
-  }
-
-  const baseConditions: SQL[] = [
-    eq(items.serverId, serverId),
-    inArray(items.type, ["Movie", "Series"]),
-    isNull(items.deletedAt),
-    isNotNull(items.embedding),
-  ];
-  if (itemLibraryExclusion) {
-    baseConditions.push(itemLibraryExclusion);
-  }
-
+  const dimsRaw = sql.raw(String(dims));
+  const queryVectorSql = sql`(SELECT embedding::vector(${dimsRaw}) FROM user_embeddings WHERE server_id = ${serverId} AND user_id = ${userId} LIMIT 1)`;
+  const distanceExpr = sql`(items.embedding::vector(${dimsRaw})) <=> (${queryVectorSql})`;
   const orderBy =
-    sortOrder === "asc"
-      ? desc(cosineDistance(items.embedding, profileVector))
-      : asc(cosineDistance(items.embedding, profileVector));
+    sortOrder === "asc" ? sql`${distanceExpr} DESC` : sql`${distanceExpr} ASC`;
   const offset = (page - 1) * PER_PAGE;
 
-  const [rows, totalRows, embeddedRows] = await Promise.all([
-    db
-      .select({
-        item: similarityExplorerItemSelect,
-        similarity,
-        watched: sql<boolean>`${watchedItems.itemId} IS NOT NULL`.as("watched"),
-      })
-      .from(items)
-      .leftJoin(watchedItems, eq(watchedItems.itemId, items.id))
-      .where(and(...conditions))
-      .orderBy(orderBy)
-      .limit(PER_PAGE)
-      .offset(offset),
-    db
-      .select({ count: sql<number>`COUNT(*)` })
-      .from(items)
-      .leftJoin(watchedItems, eq(watchedItems.itemId, items.id))
-      .where(and(...conditions)),
-    db
-      .select({ count: sql<number>`COUNT(*)` })
-      .from(items)
-      .where(and(...baseConditions)),
+  // Materialize watched IDs once per query so both the HNSW streaming scan and
+  // the count query use an O(1) Hashed SubPlan instead of per-row EXISTS loops
+  // or a Merge Anti Join that drains hnsw.iterative_scan.
+  const watchedSources: SQL[] = [
+    sql`SELECT item_id AS id FROM sessions WHERE server_id = ${serverId} AND user_id = ${userId} AND item_id IS NOT NULL`,
+  ];
+  if (type !== "Movie") {
+    watchedSources.push(
+      sql`SELECT series_id AS id FROM sessions WHERE server_id = ${serverId} AND user_id = ${userId} AND series_id IS NOT NULL`,
+    );
+  }
+  const watchedUnionSql = sql.join(watchedSources, sql` UNION `);
+  const isWatchedSql = sql`(items.id = ANY (SELECT id FROM watched_ids))`;
+
+  // Match the partial HNSW index predicate (`embedding IS NOT NULL AND
+  // vector_dims(embedding) = N`) while skipping zero vectors via inline bits.
+  const pageConditions: SQL[] = [
+    sql`items.server_id = ${serverId}`,
+    type === "all"
+      ? sql`items.type IN ('Movie', 'Series')`
+      : sql`items.type = ${type}`,
+    sql`items.deleted_at IS NULL`,
+    sql`items.embedding IS NOT NULL`,
+    sql`items.embedding_bits IS NOT NULL`,
+    sql`vector_dims(items.embedding) = ${dimsRaw}`,
+  ];
+  if (itemLibraryExclusion) {
+    pageConditions.push(itemLibraryExclusion);
+  }
+  if (search) {
+    pageConditions.push(sql`items.name ILIKE ${`%${search}%`}`);
+  }
+  if (watched === "watched") {
+    pageConditions.push(isWatchedSql);
+  } else if (watched === "unwatched") {
+    pageConditions.push(sql`NOT ${isWatchedSql}`);
+  }
+  const pageWhere = sql.join(pageConditions, sql` AND `);
+
+  const baseCountConditions: SQL[] = [
+    sql`items.server_id = ${serverId}`,
+    sql`items.type IN ('Movie', 'Series')`,
+    sql`items.deleted_at IS NULL`,
+    sql`items.embedding_bits IS NOT NULL`,
+    sql`bit_length(items.embedding_bits) = ${dimsRaw}`,
+  ];
+  if (itemLibraryExclusion) {
+    baseCountConditions.push(itemLibraryExclusion);
+  }
+  const baseCountWhere = sql.join(baseCountConditions, sql` AND `);
+
+  const filterPredicates: SQL[] = [];
+  if (type !== "all") {
+    filterPredicates.push(sql`items.type = ${type}`);
+  }
+  if (search) {
+    filterPredicates.push(sql`items.name ILIKE ${`%${search}%`}`);
+  }
+  if (watched === "watched") {
+    filterPredicates.push(isWatchedSql);
+  } else if (watched === "unwatched") {
+    filterPredicates.push(sql`NOT ${isWatchedSql}`);
+  }
+  const filteredCountExpr =
+    filterPredicates.length > 0
+      ? sql`COUNT(*) FILTER (WHERE ${sql.join(filterPredicates, sql` AND `)})::int`
+      : sql`COUNT(*)::int`;
+
+  const watchedSelectSql =
+    watched === "watched"
+      ? sql`TRUE`
+      : watched === "unwatched"
+        ? sql`FALSE`
+        : isWatchedSql;
+
+  const [rows, countRows] = await Promise.all([
+    db.execute<SimilarityExplorerRawRow>(sql`
+      WITH watched_ids AS MATERIALIZED (
+        ${watchedUnionSql}
+      )
+      SELECT
+        items.id,
+        items.name,
+        items.type,
+        items.production_year,
+        items.primary_image_tag,
+        items.primary_image_thumb_tag,
+        items.primary_image_logo_tag,
+        items.backdrop_image_tags,
+        items.series_id,
+        items.series_primary_image_tag,
+        items.parent_backdrop_item_id,
+        items.parent_backdrop_image_tags,
+        items.parent_thumb_item_id,
+        items.parent_thumb_image_tag,
+        items.image_blur_hashes,
+        (1.0::float8 - (${distanceExpr}))::float8 AS similarity,
+        ${watchedSelectSql} AS watched
+      FROM items
+      WHERE ${pageWhere}
+      ORDER BY ${orderBy}
+      LIMIT ${PER_PAGE}
+      OFFSET ${offset}
+    `),
+    watched === "all"
+      ? db.execute<{ total_items: number; embedded_items: number }>(sql`
+          SELECT
+            ${filteredCountExpr} AS total_items,
+            COUNT(*)::int AS embedded_items
+          FROM items
+          WHERE ${baseCountWhere}
+        `)
+      : db.execute<{ total_items: number; embedded_items: number }>(sql`
+          WITH watched_ids AS MATERIALIZED (
+            ${watchedUnionSql}
+          )
+          SELECT
+            ${filteredCountExpr} AS total_items,
+            COUNT(*)::int AS embedded_items
+          FROM items
+          WHERE ${baseCountWhere}
+        `),
   ]);
 
-  const totalItems = Number(totalRows[0]?.count ?? 0);
+  const totalItems = Number(countRows[0]?.total_items ?? 0);
+  const embeddedItems = Number(countRows[0]?.embedded_items ?? 0);
 
   return {
-    data: rows.map((row) => ({
-      item: row.item,
-      similarity: Number(row.similarity),
-      watched: row.watched,
-    })),
-    hasEmbeddedItems: Number(embeddedRows[0]?.count ?? 0) > 0,
+    data: rows.map(mapExplorerRow),
+    hasEmbeddedItems: embeddedItems > 0,
     page,
     perPage: PER_PAGE,
     status: "ready",

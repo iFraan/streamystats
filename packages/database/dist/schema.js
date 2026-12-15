@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.itemPeopleRelations = exports.peopleRelations = exports.watchlistItemsRelations = exports.watchlistsRelations = exports.userEmbeddingsRelations = exports.hiddenRecommendationsRelations = exports.anomalyEventsRelations = exports.userFingerprintsRelations = exports.activityLocationsRelations = exports.sessionsRelations = exports.itemsRelations = exports.activitiesRelations = exports.usersRelations = exports.librariesRelations = exports.serverJobConfigurationsRelations = exports.serversRelations = exports.itemLibraries = exports.userEmbeddings = exports.watchlistItems = exports.watchlists = exports.itemPeople = exports.people = exports.anomalyEvents = exports.userFingerprints = exports.activityLocations = exports.hiddenRecommendations = exports.activityLogCursors = exports.activeSessions = exports.sessions = exports.mediaSources = exports.items = exports.serverJobConfigurations = exports.jobResults = exports.activities = exports.userMergeAudit = exports.userMerges = exports.users = exports.libraries = exports.servers = void 0;
+exports.itemPeopleRelations = exports.peopleRelations = exports.watchlistItemsRelations = exports.watchlistsRelations = exports.serverEmbeddingStatsRelations = exports.userEmbeddingsRelations = exports.hiddenRecommendationsRelations = exports.anomalyEventsRelations = exports.userFingerprintsRelations = exports.activityLocationsRelations = exports.sessionsRelations = exports.itemsRelations = exports.activitiesRelations = exports.usersRelations = exports.librariesRelations = exports.serverJobConfigurationsRelations = exports.serversRelations = exports.itemLibraries = exports.serverEmbeddingStats = exports.userEmbeddings = exports.watchlistItems = exports.watchlists = exports.itemPeople = exports.people = exports.anomalyEvents = exports.userFingerprints = exports.activityLocations = exports.hiddenRecommendations = exports.activityLogCursors = exports.activeSessions = exports.sessions = exports.mediaSources = exports.items = exports.serverJobConfigurations = exports.jobResults = exports.activities = exports.userMergeAudit = exports.userMerges = exports.users = exports.libraries = exports.servers = void 0;
+const drizzle_orm_1 = require("drizzle-orm");
 const pg_core_1 = require("drizzle-orm/pg-core");
 // Custom vector type that supports variable dimensions
 // This allows storing embeddings of any size without hardcoding dimensions
@@ -9,14 +10,28 @@ const vector = (0, pg_core_1.customType)({
         return "vector";
     },
     fromDriver(value) {
-        // pgvector returns vectors as strings like "[1,2,3]"
-        return value
-            .slice(1, -1)
-            .split(",")
-            .map((v) => Number.parseFloat(v.trim()));
+        // pgvector emits finite floats in JSON array syntax (e.g. "[0.1,-0.2]"),
+        // so JSON.parse avoids allocating thousands of intermediate strings.
+        const parsed = JSON.parse(value);
+        if (!Array.isArray(parsed)) {
+            throw new Error("Expected pgvector value to parse as an array");
+        }
+        return parsed;
     },
     toDriver(value) {
         return `[${value.join(",")}]`;
+    },
+});
+// Variable-length bit string for inline binary-quantized embeddings.
+const varbit = (0, pg_core_1.customType)({
+    dataType() {
+        return "varbit";
+    },
+    fromDriver(value) {
+        return value;
+    },
+    toDriver(value) {
+        return value;
     },
 });
 // Custom tsvector type for full-text search
@@ -32,7 +47,6 @@ const tsvector = (0, pg_core_1.customType)({
         return value;
     },
 });
-const drizzle_orm_1 = require("drizzle-orm");
 // =============================================================================
 // Tables
 // =============================================================================
@@ -351,6 +365,9 @@ exports.items = (0, pg_core_1.pgTable)("items", {
     // Vector column without fixed dimension - supports any embedding model
     // Dimension is determined by the server's embeddingDimensions config
     embedding: vector("embedding"),
+    // Sign-bit quantization stored inline (192B for 1536D) so explanation
+    // shortlisting and non-zero checks avoid TOAST reads on full vectors.
+    embeddingBits: varbit("embedding_bits").generatedAlwaysAs(() => (0, drizzle_orm_1.sql) `CASE WHEN embedding IS NOT NULL AND vector_norm(embedding) > 0 THEN binary_quantize(embedding) END`),
     processed: (0, pg_core_1.boolean)("processed").default(false),
     peopleSynced: (0, pg_core_1.boolean)("people_synced").default(false),
     mediaSourcesSynced: (0, pg_core_1.boolean)("media_sources_synced").default(false),
@@ -377,6 +394,9 @@ exports.items = (0, pg_core_1.pgTable)("items", {
     (0, pg_core_1.index)("items_series_id_idx").on(table.seriesId),
     (0, pg_core_1.index)("items_library_id_idx").on(table.libraryId),
     (0, pg_core_1.index)("items_search_vector_idx").using("gin", table.searchVector),
+    (0, pg_core_1.index)("items_active_embedded_created_idx")
+        .on(table.serverId, table.type, table.createdAt.desc())
+        .where((0, drizzle_orm_1.sql) `${table.deletedAt} IS NULL AND ${table.embedding} IS NOT NULL`),
 ]);
 // Media sources table - file information for items (size, bitrate, etc.)
 exports.mediaSources = (0, pg_core_1.pgTable)("media_sources", {
@@ -502,6 +522,12 @@ exports.sessions = (0, pg_core_1.pgTable)("sessions", {
     (0, pg_core_1.index)("sessions_server_created_at_idx").on(table.serverId, table.createdAt),
     (0, pg_core_1.index)("sessions_server_start_time_idx").on(table.serverId, table.startTime),
     (0, pg_core_1.index)("sessions_user_start_time_idx").on(table.userId, table.startTime),
+    (0, pg_core_1.index)("sessions_server_user_item_idx")
+        .on(table.serverId, table.userId, table.itemId)
+        .where((0, drizzle_orm_1.sql) `${table.itemId} IS NOT NULL`),
+    (0, pg_core_1.index)("sessions_server_user_series_idx")
+        .on(table.serverId, table.userId, table.seriesId)
+        .where((0, drizzle_orm_1.sql) `${table.seriesId} IS NOT NULL`),
 ]);
 // Active sessions table - durable storage for currently open sessions (poller state)
 exports.activeSessions = (0, pg_core_1.pgTable)("active_sessions", {
@@ -542,6 +568,7 @@ exports.hiddenRecommendations = (0, pg_core_1.pgTable)("hidden_recommendations",
         foreignColumns: [exports.items.serverId, exports.items.id],
     }).onDelete("cascade"),
     (0, pg_core_1.index)("hidden_recommendations_server_user_idx").on(table.serverId, table.userId),
+    (0, pg_core_1.index)("hidden_recommendations_server_user_item_idx").on(table.serverId, table.userId, table.itemId),
 ]);
 // Activity locations table - geolocated IP data for activities
 exports.activityLocations = (0, pg_core_1.pgTable)("activity_locations", {
@@ -743,6 +770,17 @@ exports.userEmbeddings = (0, pg_core_1.pgTable)("user_embeddings", {
     (0, pg_core_1.unique)("user_embeddings_user_server_unique").on(table.userId, table.serverId),
     (0, pg_core_1.index)("user_embeddings_server_id_idx").on(table.serverId),
 ]);
+// Per-server catalog embedding centroid used to debias anisotropic embeddings
+// during taste profile computation without re-scanning the catalog per request.
+exports.serverEmbeddingStats = (0, pg_core_1.pgTable)("server_embedding_stats", {
+    serverId: (0, pg_core_1.integer)("server_id")
+        .primaryKey()
+        .references(() => exports.servers.id, { onDelete: "cascade" }),
+    catalogMean: vector("catalog_mean").notNull(),
+    itemCount: (0, pg_core_1.integer)("item_count").notNull().default(0),
+    dimensions: (0, pg_core_1.integer)("dimensions").notNull(),
+    updatedAt: (0, pg_core_1.timestamp)("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
 // Item libraries junction table - every library the sync has seen an item in.
 // Jellyfin lists an item under one ID in each library that has its folder,
 // while items.library_id only has room for one of them.
@@ -895,6 +933,12 @@ exports.userEmbeddingsRelations = (0, drizzle_orm_1.relations)(exports.userEmbed
     }),
     server: one(exports.servers, {
         fields: [exports.userEmbeddings.serverId],
+        references: [exports.servers.id],
+    }),
+}));
+exports.serverEmbeddingStatsRelations = (0, drizzle_orm_1.relations)(exports.serverEmbeddingStats, ({ one }) => ({
+    server: one(exports.servers, {
+        fields: [exports.serverEmbeddingStats.serverId],
         references: [exports.servers.id],
     }),
 }));
