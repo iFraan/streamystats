@@ -2,13 +2,7 @@
 
 import "server-only";
 
-import {
-  db,
-  type Item,
-  items,
-  libraries,
-  sessions,
-} from "@streamystats/database";
+import { db, items, libraries, sessions } from "@streamystats/database";
 import {
   and,
   count,
@@ -24,8 +18,10 @@ import {
 } from "drizzle-orm";
 import { cacheLife, cacheTag } from "next/cache";
 import { getStatisticsExclusions } from "./exclusions";
+import { type ItemSummary, itemSummaryColumns } from "./row-columns";
+import { toSessionDateRange } from "./session-date-range";
 
-interface ItemWithStats extends Item {
+interface ItemWithStats extends ItemSummary {
   totalPlayCount: number;
   totalPlayDuration: number;
 }
@@ -40,10 +36,14 @@ export async function getMostWatchedItems({
   serverId,
   userId,
   viewerUserId,
+  startDate,
+  endDate,
 }: {
   serverId: string | number;
   userId?: string | number;
   viewerUserId?: string;
+  startDate?: string;
+  endDate?: string;
 }): Promise<MostWatchedItems> {
   "use cache";
   cacheTag("user-analytics");
@@ -64,6 +64,14 @@ export async function getMostWatchedItems({
   // Add userId filter if provided
   if (userId !== undefined) {
     whereConditions.push(eq(sessions.userId, String(userId)));
+  }
+
+  const { start, end } = toSessionDateRange({ startDate, endDate });
+  if (start) {
+    whereConditions.push(gte(sessions.startTime, start));
+  }
+  if (end) {
+    whereConditions.push(lte(sessions.startTime, end));
   }
 
   // Add exclusion filters
@@ -105,7 +113,7 @@ export async function getMostWatchedItems({
   const itemsData =
     itemIds.length > 0
       ? await db
-          .select()
+          .select(itemSummaryColumns)
           .from(items)
           .where(and(...itemConditions))
       : [];
@@ -175,7 +183,7 @@ export async function getMostWatchedItems({
   if (seriesStatsMap.size > 0) {
     const seriesIds = Array.from(seriesStatsMap.keys());
     const seriesItems = await db
-      .select()
+      .select(itemSummaryColumns)
       .from(items)
       .where(
         and(
