@@ -14,6 +14,11 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  formatTasteMatchPercent,
+  getTasteSimilarityColor,
+  scaleTasteSimilarity,
+} from "@/lib/taste-similarity";
 import type { ServerPublic } from "@/lib/types";
 import type {
   RecommendationCardItem,
@@ -89,12 +94,6 @@ export function RecommendationsSection({
         return newSet;
       });
     }
-  };
-
-  const getSimilarityColor = (similarity: number) => {
-    if (similarity >= 0.8) return "text-green-500";
-    if (similarity >= 0.6) return "text-blue-500";
-    return "text-yellow-500";
   };
 
   useEffect(() => {
@@ -215,12 +214,12 @@ export function RecommendationsSection({
                                 />
                                 <div className="absolute top-2 left-2 z-20">
                                   <Badge
-                                    className={`${getSimilarityColor(
-                                      similarity,
+                                    className={`${getTasteSimilarityColor(
+                                      scaleTasteSimilarity(similarity),
                                     )} bg-background/90 backdrop-blur-sm border-0 shadow-lg text-xs px-1.5 py-0.5`}
                                   >
                                     <TrendingUp className="h-2.5 w-2.5 mr-1" />
-                                    {Math.round(similarity * 100)}%
+                                    {formatTasteMatchPercent(similarity)}%
                                   </Badge>
                                 </div>
                                 {item.id && (

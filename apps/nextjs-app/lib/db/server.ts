@@ -4,6 +4,7 @@ import {
   db,
   items,
   jobResults,
+  serverEmbeddingStats,
   servers,
   userEmbeddings,
 } from "@streamystats/database";
@@ -281,11 +282,14 @@ export const clearEmbeddings = async ({ serverId }: { serverId: number }) => {
       .set({ embedding: null, processed: false })
       .where(eq(items.serverId, serverId));
 
-    // Clear user embeddings too – they derive from item embeddings,
-    // so they'd be in a stale / mismatched dimensional space until recalculated.
+    // Clear user embeddings and cached catalog stats too – they derive from
+    // item embeddings, so they'd be in a stale / mismatched space until rebuilt.
     await db
       .delete(userEmbeddings)
       .where(eq(userEmbeddings.serverId, serverId));
+    await db
+      .delete(serverEmbeddingStats)
+      .where(eq(serverEmbeddingStats.serverId, serverId));
 
     // Check if any other servers still have embeddings
     const otherEmbeddings = await db

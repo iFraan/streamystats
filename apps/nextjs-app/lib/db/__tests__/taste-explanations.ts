@@ -2,16 +2,19 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import {
   closeConnection,
+  computeTasteProfile,
   db,
+  hiddenRecommendations,
   items,
   libraries,
+  refreshUserTasteProfile,
   type Server,
   servers,
   sessions,
   userEmbeddings,
   users,
 } from "@streamystats/database";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 
 mock.module("server-only", () => ({}));
@@ -384,5 +387,226 @@ describe.skipIf(!testUrl)("taste explanations and item audience", () => {
     });
 
     expect(audience).toEqual([]);
+  });
+
+  test("applies freshness boost to recent additions and computes time-window profiles in DB", async () => {
+    const sid = serverId();
+    const oldDate = new Date("2025-01-01T00:00:00Z");
+    await db.insert(items).values([
+      {
+        serverId: sid,
+        id: id("old-strong"),
+        libraryId: openLibrary,
+        name: "old-strong",
+        type: "Movie",
+        isFolder: false,
+        rawData: {},
+        embedding: [0.92, 0.39, 0],
+        createdAt: oldDate,
+      },
+      {
+        serverId: sid,
+        id: id("fresh-boosted"),
+        libraryId: openLibrary,
+        name: "fresh-boosted",
+        type: "Movie",
+        isFolder: false,
+        rawData: {},
+        embedding: [0.89, 0.45, 0],
+        createdAt: new Date(),
+      },
+    ]);
+
+    const results = await getProfileRecommendations({
+      serverId: sid,
+      userId: id("viewer"),
+      targetType: "Movie",
+      limit: 5,
+      includeBasedOn: false,
+    });
+    const namesOrder = results.map((row) => row.item.name);
+    expect(namesOrder.indexOf("fresh-boosted")).toBeGreaterThanOrEqual(0);
+    expect(namesOrder.indexOf("old-strong")).toBeGreaterThanOrEqual(0);
+    expect(namesOrder.indexOf("fresh-boosted")).toBeLessThan(
+      namesOrder.indexOf("old-strong"),
+    );
+
+    await db.insert(items).values({
+      serverId: sid,
+      id: id("windowed-hit"),
+      libraryId: openLibrary,
+      name: "windowed-hit",
+      type: "Movie",
+      isFolder: false,
+      rawData: {},
+      runtimeTicks: 3600 * 10_000_000,
+      embedding: [0, 1, 0],
+      createdAt: oldDate,
+    });
+    await db.insert(sessions).values({
+      id: id("session-viewer-windowed-hit"),
+      serverId: sid,
+      userId: id("viewer"),
+      userName: "viewer",
+      itemId: id("windowed-hit"),
+      playDuration: 3600,
+      startTime: new Date("2026-06-15T20:00:00Z"),
+      endTime: new Date("2026-06-15T21:00:00Z"),
+      completed: true,
+      isPaused: false,
+      isMuted: false,
+      isActive: false,
+      rawData: {},
+    });
+
+    const windowed = await computeTasteProfile({
+      database: db,
+      serverId: sid,
+      userId: id("viewer"),
+      now: Date.parse("2026-06-16T00:00:00Z"),
+      window: { start: new Date("2026-06-12T00:00:00Z") },
+      minItems: 1,
+    });
+    expect(windowed).not.toBeNull();
+    expect(windowed?.itemCount).toBe(1);
+    // Only "windowed-hit" ([0, 1, 0]) was watched in the window, while
+    // "rec-close-to-loved" ([0.95, 0.05, 0]) hidden earlier nudges X negative.
+    expect(windowed?.embedding[1] ?? 0).toBeGreaterThan(0.95);
+    expect(windowed?.embedding[0] ?? 0).toBeLessThan(0);
+  });
+
+  test("shifts a user's stored taste profile away from hidden recommendations", async () => {
+    const sid = serverId();
+    const userId = id("hide-feedback-user");
+    const now = Date.parse("2026-06-20T00:00:00Z");
+
+    await db.insert(users).values({
+      serverId: sid,
+      id: userId,
+      name: "hide-feedback-user",
+    });
+
+    const watchedA = id("hf-watched-a");
+    const watchedB = id("hf-watched-b");
+    const watchedC = id("hf-watched-c");
+    const hiddenRomcom = id("hf-hidden-romcom");
+    const similarRomcom = id("hf-similar-romcom");
+
+    await db.insert(items).values([
+      {
+        serverId: sid,
+        id: watchedA,
+        libraryId: openLibrary,
+        name: "hf-watched-a",
+        type: "Movie",
+        isFolder: false,
+        rawData: {},
+        runtimeTicks: 3600 * 10_000_000,
+        embedding: [1, 0.2, 0],
+      },
+      {
+        serverId: sid,
+        id: watchedB,
+        libraryId: openLibrary,
+        name: "hf-watched-b",
+        type: "Movie",
+        isFolder: false,
+        rawData: {},
+        runtimeTicks: 3600 * 10_000_000,
+        embedding: [0.9, 0.4, 0],
+      },
+      {
+        serverId: sid,
+        id: watchedC,
+        libraryId: openLibrary,
+        name: "hf-watched-c",
+        type: "Movie",
+        isFolder: false,
+        rawData: {},
+        runtimeTicks: 3600 * 10_000_000,
+        embedding: [0.8, 0.6, 0],
+      },
+      {
+        serverId: sid,
+        id: hiddenRomcom,
+        libraryId: openLibrary,
+        name: "hf-hidden-romcom",
+        type: "Movie",
+        isFolder: false,
+        rawData: {},
+        runtimeTicks: 3600 * 10_000_000,
+        embedding: [0, 1, 0],
+      },
+      {
+        serverId: sid,
+        id: similarRomcom,
+        libraryId: openLibrary,
+        name: "hf-similar-romcom",
+        type: "Movie",
+        isFolder: false,
+        rawData: {},
+        runtimeTicks: 3600 * 10_000_000,
+        embedding: [0.1, 0.99, 0],
+      },
+    ]);
+
+    await db.insert(sessions).values(
+      [watchedA, watchedB, watchedC].map((itemId) => ({
+        id: id(`session-hf-${itemId}`),
+        serverId: sid,
+        userId,
+        userName: "hide-feedback-user",
+        itemId,
+        playDuration: 3600,
+        startTime: new Date("2026-06-18T20:00:00Z"),
+        endTime: new Date("2026-06-18T21:00:00Z"),
+        completed: true,
+        isPaused: false,
+        isMuted: false,
+        isActive: false,
+        rawData: {},
+      })),
+    );
+
+    const before = await refreshUserTasteProfile({
+      database: db,
+      serverId: sid,
+      userId,
+      now,
+    });
+    expect(before).not.toBeNull();
+
+    // Hide the rom-com (and also duplicate + an already-watched item to confirm
+    // deduplication and watched-overrides-hidden semantics).
+    await db.insert(hiddenRecommendations).values([
+      { serverId: sid, userId, itemId: hiddenRomcom },
+      { serverId: sid, userId, itemId: hiddenRomcom },
+      { serverId: sid, userId, itemId: watchedA },
+    ]);
+
+    const after = await refreshUserTasteProfile({
+      database: db,
+      serverId: sid,
+      userId,
+      now,
+    });
+    expect(after).not.toBeNull();
+    expect(after?.itemCount).toBe(3);
+    // The Y (rom-com) component drops significantly after hiding hiddenRomcom.
+    expect(after?.embedding[1] ?? 0).toBeLessThan(
+      (before?.embedding[1] ?? 0) - 0.15,
+    );
+
+    const [stored] = await db
+      .select({ embedding: userEmbeddings.embedding })
+      .from(userEmbeddings)
+      .where(
+        and(
+          eq(userEmbeddings.serverId, sid),
+          eq(userEmbeddings.userId, userId),
+        ),
+      )
+      .limit(1);
+    expect(stored?.embedding[1] ?? 0).toBeCloseTo(after?.embedding[1] ?? 0, 5);
   });
 });

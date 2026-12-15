@@ -1,3 +1,9 @@
+import {
+  formatTasteMatchPercent,
+  getTasteSimilarityColor,
+  scaleTasteSimilarity,
+} from "@/lib/taste-similarity";
+
 export interface TasteSimilarityBadge {
   label: string;
   className: string;
@@ -10,15 +16,9 @@ export function getTasteSimilarityBadge(
     return null;
   }
 
-  const className =
-    similarity >= 0.8
-      ? "text-green-500"
-      : similarity >= 0.6
-        ? "text-blue-500"
-        : "text-yellow-500";
-
+  const displaySimilarity = scaleTasteSimilarity(similarity);
   return {
-    label: `${Math.round(similarity * 100)}% vs user taste`,
-    className,
+    label: `${formatTasteMatchPercent(similarity)}% vs user taste`,
+    className: getTasteSimilarityColor(displaySimilarity),
   };
 }
