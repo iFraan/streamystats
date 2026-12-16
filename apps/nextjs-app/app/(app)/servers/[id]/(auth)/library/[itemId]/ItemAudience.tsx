@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import type { ItemAudienceMember } from "@/lib/db/item-audience";
+import { formatTasteMatchPercent } from "@/lib/taste-similarity";
 import { cn } from "@/lib/utils";
 import { getTasteSimilarityBadge } from "./taste-similarity";
 
@@ -66,7 +67,7 @@ export function ItemAudience({
                     getTasteSimilarityBadge(member.similarity)?.className,
                   )}
                 >
-                  {Math.round(member.similarity * 100)}%
+                  {formatTasteMatchPercent(member.similarity)}%
                 </span>
               </Link>
             </li>

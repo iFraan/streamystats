@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
@@ -9,6 +9,8 @@ const journal = readJournal();
 const migrations = readMigrationFiles({ migrationsFolder });
 const reconciliationTag = "0047_sync_upstream_2_22";
 const itemLibrariesTag = "0048_item_libraries";
+const recommendationOptimizationsTag =
+  "0049_recommendation_engine_optimizations";
 const reconciliation = readFileSync(
   join(migrationsFolder, `${reconciliationTag}.sql`),
   "utf8",
@@ -86,14 +88,19 @@ describe("fork migration history", () => {
     { name: "main-rc", watermark: 1780183104197 },
     { name: "2.20 integration", watermark: 1789868066521 },
     { name: "2.22.1 integration", watermark: 1794324245505 },
-  ])("runs upstream item libraries after an applied $name database", ({
-    watermark,
-  }) => {
-    const pending = journal.entries
-      .filter((entry) => entry.when > watermark)
-      .map((entry) => entry.tag);
-    expect(pending.at(-1)).toBe(itemLibrariesTag);
-  });
+  ])(
+    "runs upstream item libraries and recommendation optimizations after an applied $name database",
+    ({ watermark }) => {
+      const pending = journal.entries
+        .filter((entry) => entry.when > watermark)
+        .map((entry) => entry.tag);
+      expect(pending).toContain(itemLibrariesTag);
+      expect(pending.at(-1)).toBe(recommendationOptimizationsTag);
+      expect(pending.indexOf(recommendationOptimizationsTag)).toBeGreaterThan(
+        pending.indexOf(itemLibrariesTag),
+      );
+    },
+  );
 
   test("keeps the upstream item library backfill", () => {
     const index = journal.entries.findIndex(
@@ -161,5 +168,6 @@ describe("fork migration history", () => {
     expect(latest?.tables["public.user_merges"]).toBeDefined();
     expect(latest?.tables["public.user_merge_audit"]).toBeDefined();
     expect(latest?.tables["public.item_libraries"]).toBeDefined();
+    expect(latest?.tables["public.server_embedding_stats"]).toBeDefined();
   });
 });

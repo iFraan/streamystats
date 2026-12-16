@@ -1,8 +1,7 @@
 "use server";
 
 import { db } from "@streamystats/database";
-import { items, userEmbeddings } from "@streamystats/database/schema";
-import { and, cosineDistance, eq, isNotNull, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 
 export async function getItemTasteSimilarity({
   serverId,
@@ -13,37 +12,23 @@ export async function getItemTasteSimilarity({
   userId: string;
   itemId: string;
 }): Promise<number | null> {
-  const userProfile = await db
-    .select({ embedding: userEmbeddings.embedding })
-    .from(userEmbeddings)
-    .where(
-      and(
-        eq(userEmbeddings.serverId, serverId),
-        eq(userEmbeddings.userId, userId),
-      ),
-    )
-    .limit(1);
+  const rows = await db.execute<{ similarity: number }>(sql`
+    SELECT (1.0 - (i.embedding <=> ue.embedding))::float8 AS similarity
+    FROM user_embeddings ue
+    JOIN items i
+      ON i.server_id = ue.server_id
+      AND i.id = ${itemId}
+    WHERE ue.server_id = ${serverId}
+      AND ue.user_id = ${userId}
+      AND i.deleted_at IS NULL
+      AND i.embedding_bits IS NOT NULL
+      AND vector_norm(ue.embedding) > 0
+      AND bit_length(i.embedding_bits) = vector_dims(ue.embedding)
+    LIMIT 1
+  `);
 
-  if (userProfile.length === 0) {
-    return null;
-  }
-
-  const similarity = sql<number>`1 - (${cosineDistance(
-    items.embedding,
-    userProfile[0].embedding,
-  )})`;
-
-  const result = await db
-    .select({ similarity })
-    .from(items)
-    .where(
-      and(
-        eq(items.id, itemId),
-        eq(items.serverId, serverId),
-        isNotNull(items.embedding),
-      ),
-    )
-    .limit(1);
-
-  return result.length === 0 ? null : Number(result[0].similarity);
+  const similarity = rows[0]?.similarity;
+  return typeof similarity === "number" && Number.isFinite(similarity)
+    ? similarity
+    : null;
 }

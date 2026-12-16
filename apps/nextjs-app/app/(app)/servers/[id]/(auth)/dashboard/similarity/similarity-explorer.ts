@@ -1,4 +1,5 @@
 import { getTasteSimilarityBadge } from "@/app/(app)/servers/[id]/(auth)/library/[itemId]/taste-similarity";
+import { formatTasteMatchPercent } from "@/lib/taste-similarity";
 
 export type SimilarityExplorerSortOrder = "asc" | "desc";
 export type SimilarityExplorerType = "all" | "Movie" | "Series";
@@ -70,7 +71,7 @@ export function resolveSimilarityExplorerUserId({
 }
 
 export function formatSimilarityPercentage(similarity: number): string {
-  return `${Math.round(similarity * 100)}%`;
+  return `${formatTasteMatchPercent(similarity)}%`;
 }
 
 export function getSimilarityExplorerBadge(similarity: number) {

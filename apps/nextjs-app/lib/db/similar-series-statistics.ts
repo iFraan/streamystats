@@ -2,7 +2,7 @@
 
 import "server-only";
 
-import { db } from "@streamystats/database";
+import { db, refreshUserTasteProfile } from "@streamystats/database";
 import { hiddenRecommendations, items } from "@streamystats/database/schema";
 import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { cacheLife, cacheTag, revalidateTag } from "next/cache";
@@ -144,7 +144,16 @@ export const hideSeriesRecommendation = async (
       itemId: itemId,
     });
 
+    await refreshUserTasteProfile({
+      database: db,
+      serverId: serverIdNum,
+      userId: currentUser.id,
+      now: Date.now(),
+    });
+
     await revalidateSeriesRecommendations(serverIdNum, currentUser.id);
+    revalidateTag(`recommendations-${serverIdNum}`, "hours");
+    revalidateTag(`recommendations-${serverIdNum}-${currentUser.id}`, "hours");
 
     return {
       success: true,

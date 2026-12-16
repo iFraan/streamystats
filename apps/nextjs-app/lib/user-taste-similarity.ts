@@ -1,9 +1,12 @@
-export interface UserTasteEmbeddingInput {
+export interface UserTasteProfileSummary {
   userId: string;
   userName: string;
-  embedding: number[];
   itemCount: number;
   lastCalculatedAt: Date;
+}
+
+export interface UserTasteEmbeddingInput extends UserTasteProfileSummary {
+  embedding: number[];
 }
 
 export interface UserTasteSimilarityCell {
@@ -29,7 +32,7 @@ export interface UserTasteSimilarityPair {
 }
 
 export interface UserTasteSimilarityResult {
-  users: UserTasteEmbeddingInput[];
+  users: UserTasteProfileSummary[];
   matrix: UserTasteSimilarityRow[];
   pairs: UserTasteSimilarityPair[];
 }
@@ -93,6 +96,85 @@ export function buildUserTasteSimilarity(
           leftUser.embedding,
           rightUser.embedding,
         );
+      }
+
+      if (rightIndex > leftIndex && similarity !== null) {
+        pairs.push({
+          leftUserId: leftUser.userId,
+          leftUserName: leftUser.userName,
+          rightUserId: rightUser.userId,
+          rightUserName: rightUser.userName,
+          similarity,
+        });
+      }
+
+      cells.push({
+        userId: rightUser.userId,
+        userName: rightUser.userName,
+        similarity,
+      });
+    }
+
+    matrix.push({
+      userId: leftUser.userId,
+      userName: leftUser.userName,
+      itemCount: leftUser.itemCount,
+      lastCalculatedAt: leftUser.lastCalculatedAt,
+      cells,
+    });
+  }
+
+  pairs.sort((leftPair, rightPair) => {
+    if (rightPair.similarity !== leftPair.similarity) {
+      return rightPair.similarity - leftPair.similarity;
+    }
+
+    const leftNames = `${leftPair.leftUserName} ${leftPair.rightUserName}`;
+    const rightNames = `${rightPair.leftUserName} ${rightPair.rightUserName}`;
+    return leftNames.localeCompare(rightNames);
+  });
+
+  return {
+    users,
+    matrix,
+    pairs,
+  };
+}
+
+export function buildUserTasteSimilarityFromPairs({
+  users,
+  pairScores,
+}: {
+  users: UserTasteProfileSummary[];
+  pairScores: ReadonlyMap<string, number>;
+}): UserTasteSimilarityResult {
+  const pairs: UserTasteSimilarityPair[] = [];
+  const matrix: UserTasteSimilarityRow[] = [];
+
+  for (let leftIndex = 0; leftIndex < users.length; leftIndex++) {
+    const leftUser = users[leftIndex];
+    const cells: UserTasteSimilarityCell[] = [];
+
+    for (let rightIndex = 0; rightIndex < users.length; rightIndex++) {
+      const rightUser = users[rightIndex];
+      let similarity: number | null;
+
+      if (leftIndex === rightIndex) {
+        similarity = 1;
+      } else {
+        const key =
+          leftUser.userId < rightUser.userId
+            ? `${leftUser.userId}\0${rightUser.userId}`
+            : `${rightUser.userId}\0${leftUser.userId}`;
+        const raw = pairScores.get(key);
+        similarity =
+          raw !== undefined && Number.isFinite(raw)
+            ? Math.abs(raw - 1) < 1e-12
+              ? 1
+              : Math.abs(raw) < 1e-12
+                ? 0
+                : Math.max(0, Math.min(1, raw))
+            : null;
       }
 
       if (rightIndex > leftIndex && similarity !== null) {
