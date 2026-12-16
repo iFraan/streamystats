@@ -67,8 +67,8 @@ export function TasteProfileSection({
           label="Your taste DNA"
           title={
             eclecticismBadge
-              ? `A ${eclecticismBadge.label} Year`
-              : `How Your Taste Evolved`
+              ? `${/^[AEIOU]/i.test(eclecticismBadge.label) ? "An" : "A"} ${eclecticismBadge.label} Year`
+              : "How Your Taste Evolved"
           }
         />
 
