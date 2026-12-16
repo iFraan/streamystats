@@ -4,6 +4,56 @@ import { formatTasteMatchPercent } from "@/lib/taste-similarity";
 export type SimilarityExplorerSortOrder = "asc" | "desc";
 export type SimilarityExplorerType = "all" | "Movie" | "Series";
 export type SimilarityExplorerWatched = "all" | "watched" | "unwatched";
+export type ComfortZonePresetId =
+  | "all"
+  | "safe"
+  | "stretch"
+  | "wildcard"
+  | "custom";
+
+export interface ComfortZonePreset {
+  id: Exclude<ComfortZonePresetId, "custom">;
+  label: string;
+  description: string;
+  minMatch: number;
+  maxMatch: number;
+  minRating: number | null;
+}
+
+export const COMFORT_ZONE_PRESETS: readonly ComfortZonePreset[] = [
+  {
+    id: "all",
+    label: "All",
+    description: "Every embedded title across the full similarity range",
+    minMatch: 0,
+    maxMatch: 100,
+    minRating: null,
+  },
+  {
+    id: "safe",
+    label: "Safe Bets",
+    description: "High-confidence picks squarely inside your taste",
+    minMatch: 75,
+    maxMatch: 100,
+    minRating: null,
+  },
+  {
+    id: "stretch",
+    label: "Stretch Zone",
+    description: "Well-rated titles adjacent to your usual taste",
+    minMatch: 35,
+    maxMatch: 70,
+    minRating: 7,
+  },
+  {
+    id: "wildcard",
+    label: "Wildcards",
+    description: "Highly rated picks far outside your usual comfort zone",
+    minMatch: 0,
+    maxMatch: 35,
+    minRating: 7,
+  },
+];
 
 export interface SimilarityExplorerSearchParams {
   page?: string;
@@ -12,6 +62,9 @@ export interface SimilarityExplorerSearchParams {
   type?: string;
   watched?: string;
   userId?: string;
+  min_match?: string;
+  max_match?: string;
+  min_rating?: string;
 }
 
 export interface NormalizedSimilarityExplorerParams {
@@ -21,6 +74,9 @@ export interface NormalizedSimilarityExplorerParams {
   type: SimilarityExplorerType;
   watched: SimilarityExplorerWatched;
   requestedUserId: string | undefined;
+  minMatch: number;
+  maxMatch: number;
+  minRating: number | null;
 }
 
 function isSimilarityExplorerType(
@@ -35,10 +91,31 @@ function isSimilarityExplorerWatched(
   return value === "watched" || value === "unwatched";
 }
 
+function parsePercentParam(
+  value: string | undefined,
+  fallback: number,
+): number {
+  if (!value) return fallback;
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(0, Math.min(100, parsed));
+}
+
+function parseMinRatingParam(value: string | undefined): number | null {
+  if (!value) return null;
+  const parsed = Number.parseFloat(value);
+  if (!Number.isFinite(parsed) || parsed <= 0 || parsed > 10) return null;
+  return Math.round(parsed * 10) / 10;
+}
+
 export function normalizeSimilarityExplorerParams(
   params: SimilarityExplorerSearchParams,
 ): NormalizedSimilarityExplorerParams {
   const parsedPage = Number.parseInt(params.page ?? "", 10);
+  const rawMin = parsePercentParam(params.min_match, 0);
+  const rawMax = parsePercentParam(params.max_match, 100);
+  const minMatch = Math.min(rawMin, rawMax);
+  const maxMatch = Math.max(rawMin, rawMax);
 
   return {
     page: Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1,
@@ -49,7 +126,31 @@ export function normalizeSimilarityExplorerParams(
       ? params.watched
       : "all",
     requestedUserId: params.userId || undefined,
+    minMatch,
+    maxMatch,
+    minRating: parseMinRatingParam(params.min_rating),
   };
+}
+
+export function detectComfortZonePreset({
+  minMatch,
+  maxMatch,
+  minRating,
+}: {
+  minMatch: number;
+  maxMatch: number;
+  minRating: number | null;
+}): ComfortZonePresetId {
+  for (const preset of COMFORT_ZONE_PRESETS) {
+    if (
+      preset.minMatch === minMatch &&
+      preset.maxMatch === maxMatch &&
+      preset.minRating === minRating
+    ) {
+      return preset.id;
+    }
+  }
+  return "custom";
 }
 
 export function resolveSimilarityExplorerUserId({

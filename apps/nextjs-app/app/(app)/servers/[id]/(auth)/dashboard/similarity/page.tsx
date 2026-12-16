@@ -53,6 +53,9 @@ export default async function SimilarityExplorerPage({
     sortOrder: explorerParams.sortOrder,
     type: explorerParams.type,
     watched: explorerParams.watched,
+    minMatch: explorerParams.minMatch,
+    maxMatch: explorerParams.maxMatch,
+    minRating: explorerParams.minRating,
   });
 
   return (
@@ -82,6 +85,9 @@ export default async function SimilarityExplorerPage({
       ) : (
         <SimilarityExplorerTable
           data={data}
+          minMatch={explorerParams.minMatch}
+          maxMatch={explorerParams.maxMatch}
+          minRating={explorerParams.minRating}
           selectedUserId={selectedUserId}
           server={server}
           showUserFilter={isAdmin}

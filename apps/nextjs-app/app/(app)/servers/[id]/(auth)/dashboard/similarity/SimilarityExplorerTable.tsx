@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUpDown } from "lucide-react";
+import { ArrowUpDown, Compass, Star } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -17,6 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Slider } from "@/components/ui/slider";
 import {
   Table,
   TableBody,
@@ -28,10 +29,18 @@ import {
 import { useQueryParams } from "@/hooks/useQueryParams";
 import type { SimilarityExplorerResponse } from "@/lib/db/similarity-explorer";
 import type { ServerPublic, User } from "@/lib/types";
-import { getSimilarityExplorerBadge } from "./similarity-explorer";
+import {
+  COMFORT_ZONE_PRESETS,
+  type ComfortZonePreset,
+  detectComfortZonePreset,
+  getSimilarityExplorerBadge,
+} from "./similarity-explorer";
 
 interface SimilarityExplorerTableProps {
   data: SimilarityExplorerResponse;
+  minMatch: number;
+  maxMatch: number;
+  minRating: number | null;
   selectedUserId: string;
   server: ServerPublic;
   showUserFilter: boolean;
@@ -40,6 +49,9 @@ interface SimilarityExplorerTableProps {
 
 export function SimilarityExplorerTable({
   data,
+  minMatch,
+  maxMatch,
+  minRating,
   selectedUserId,
   server,
   showUserFilter,
@@ -52,6 +64,14 @@ export function SimilarityExplorerTable({
   const currentSortOrder = searchParams.get("sort_order") ?? "desc";
   const [searchInput, setSearchInput] = useState(currentSearch);
   const [debouncedSearch] = useDebounce(searchInput, 500);
+  const [matchRange, setMatchRange] = useState<[number, number]>([
+    minMatch,
+    maxMatch,
+  ]);
+
+  useEffect(() => {
+    setMatchRange([minMatch, maxMatch]);
+  }, [minMatch, maxMatch]);
 
   useEffect(() => {
     if (debouncedSearch !== currentSearch) {
@@ -69,12 +89,42 @@ export function SimilarityExplorerTable({
     });
   };
 
+  const commitMatchRange = (range: number[]) => {
+    const nextMin = Math.max(0, Math.min(100, range[0] ?? 0));
+    const nextMax = Math.max(nextMin, Math.min(100, range[1] ?? 100));
+    updateQueryParams({
+      min_match: nextMin > 0 ? String(nextMin) : null,
+      max_match: nextMax < 100 ? String(nextMax) : null,
+      page: null,
+    });
+  };
+
+  const applyPreset = (preset: ComfortZonePreset) => {
+    setMatchRange([preset.minMatch, preset.maxMatch]);
+    updateQueryParams({
+      min_match: preset.minMatch > 0 ? String(preset.minMatch) : null,
+      max_match: preset.maxMatch < 100 ? String(preset.maxMatch) : null,
+      min_rating: preset.minRating !== null ? String(preset.minRating) : null,
+      page: null,
+    });
+  };
+
   const toggleSimilaritySort = () => {
     updateQueryParams({
       sort_order: currentSortOrder === "desc" ? "asc" : "desc",
       page: null,
     });
   };
+
+  const activePreset = detectComfortZonePreset({
+    minMatch: matchRange[0],
+    maxMatch: matchRange[1],
+    minRating,
+  });
+
+  const activePresetMeta = COMFORT_ZONE_PRESETS.find(
+    (preset) => preset.id === activePreset,
+  );
 
   const pageStart =
     data.totalItems === 0 ? 0 : (data.page - 1) * data.perPage + 1;
@@ -143,6 +193,81 @@ export function SimilarityExplorerTable({
         ) : null}
       </div>
 
+      {/* Comfort-Zone / Serendipity control bar */}
+      <div className="flex flex-col gap-3 rounded-lg border bg-card/50 p-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2">
+            <Compass className="h-4 w-4 text-primary" />
+            <span className="text-sm font-medium">Comfort Zone</span>
+            <Badge variant="secondary" className="font-mono text-xs">
+              {matchRange[0]}% – {matchRange[1]}%
+            </Badge>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {COMFORT_ZONE_PRESETS.map((preset) => (
+              <Button
+                key={preset.id}
+                type="button"
+                size="sm"
+                variant={activePreset === preset.id ? "default" : "outline"}
+                className="h-7 px-2.5 text-xs"
+                onClick={() => applyPreset(preset)}
+                disabled={isLoading}
+                title={preset.description}
+              >
+                {preset.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="flex-1 space-y-1.5">
+            <Slider
+              aria-label="Comfort zone similarity range"
+              min={0}
+              max={100}
+              step={1}
+              value={matchRange}
+              onValueChange={(value) => {
+                if (value.length >= 2) {
+                  setMatchRange([value[0], value[1]]);
+                }
+              }}
+              onValueCommit={commitMatchRange}
+              disabled={isLoading}
+            />
+            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+              <span>Wildcard (0%)</span>
+              <span className="hidden sm:inline">
+                {activePresetMeta?.description ??
+                  "Custom similarity range across your catalog"}
+              </span>
+              <span>Safe Bet (100%)</span>
+            </div>
+          </div>
+
+          <Select
+            value={minRating !== null ? String(minRating) : "all"}
+            onValueChange={(value) => updateFilter("min_rating", value)}
+            disabled={isLoading}
+          >
+            <SelectTrigger className="w-full sm:w-[150px]">
+              <SelectValue placeholder="Min rating" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="all">Any rating</SelectItem>
+                <SelectItem value="6">Rated 6.0+</SelectItem>
+                <SelectItem value="7">Rated 7.0+</SelectItem>
+                <SelectItem value="7.5">Rated 7.5+</SelectItem>
+                <SelectItem value="8">Rated 8.0+</SelectItem>
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
       <div className="rounded-md border">
         <Table>
           <TableHeader>
@@ -176,11 +301,21 @@ export function SimilarityExplorerTable({
                           <p className="font-medium transition-colors group-hover:text-primary">
                             {row.item.name}
                           </p>
-                          <p className="text-sm text-muted-foreground">
-                            {row.item.type}
-                            {row.item.productionYear
-                              ? ` - ${row.item.productionYear}`
-                              : ""}
+                          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                            <span>
+                              {row.item.type}
+                              {row.item.productionYear
+                                ? ` · ${row.item.productionYear}`
+                                : ""}
+                            </span>
+                            {row.item.communityRating !== null &&
+                            row.item.communityRating > 0 ? (
+                              <span className="inline-flex items-center gap-0.5 text-xs text-amber-400">
+                                ·
+                                <Star className="h-3 w-3 fill-amber-400" />
+                                {row.item.communityRating.toFixed(1)}
+                              </span>
+                            ) : null}
                           </p>
                         </div>
                       </Link>
