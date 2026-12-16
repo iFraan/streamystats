@@ -6,4 +6,5 @@ export { HeroSection } from "./HeroSection";
 export { MostPlayedSection } from "./MostPlayedSection";
 export { MostWatchedPeopleSection } from "./MostWatchedPeopleSection";
 export { RewatchSection } from "./RewatchSection";
+export { TasteProfileSection } from "./TasteProfileSection";
 export { YearInNumbersSection } from "./YearInNumbersSection";
