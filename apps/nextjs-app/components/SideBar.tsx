@@ -9,6 +9,7 @@ import {
   Calendar,
   CalendarDays,
   Clock,
+  Compass,
   EyeOff,
   Library,
   ListVideo,
@@ -118,6 +119,11 @@ const admin_items = [
     title: "Taste Similarity",
     url: "/dashboard/user-taste-similarity",
     icon: Network,
+  },
+  {
+    title: "Catalog Intelligence",
+    url: "/dashboard/catalog-intelligence",
+    icon: Compass,
   },
 ];
 
