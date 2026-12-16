@@ -16,6 +16,7 @@ import {
 } from "drizzle-orm";
 import { getSession } from "@/lib/session";
 import { getStatisticsExclusions } from "./exclusions";
+import { getItemTasteSimilarities } from "./item-taste-similarity";
 import type {
   RecentlyAddedEpisode,
   RecentlyAddedItem,
@@ -90,7 +91,16 @@ export async function getRecentlyAddedItems(
     .limit(limit)
     .offset(offset);
 
-  return results;
+  const similarities = await getItemTasteSimilarities({
+    serverId: serverIdNum,
+    userId: session.id,
+    itemIds: results.map((item) => item.id),
+  }).catch(() => new Map<string, number>());
+
+  return results.map((item) => ({
+    ...item,
+    tasteSimilarity: similarities.get(item.id) ?? null,
+  }));
 }
 
 /**
@@ -231,6 +241,19 @@ export async function getRecentlyAddedSeriesWithEpisodes(
     return dateB - dateA;
   });
 
-  // Apply pagination
-  return results.slice(offset, offset + limit);
+  // Apply pagination and enrich only the visible page with viewer taste similarity
+  const paginated = results.slice(offset, offset + limit);
+  const similarities = await getItemTasteSimilarities({
+    serverId: serverIdNum,
+    userId: session.id,
+    itemIds: paginated.map((group) => group.series.id),
+  }).catch(() => new Map<string, number>());
+
+  return paginated.map((group) => ({
+    ...group,
+    series: {
+      ...group.series,
+      tasteSimilarity: similarities.get(group.series.id) ?? null,
+    },
+  }));
 }

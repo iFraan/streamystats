@@ -10,6 +10,7 @@ import {
   MoreHorizontal,
   Plus,
   Sparkles,
+  TrendingUp,
   Tv,
 } from "lucide-react";
 import Link from "next/link";
@@ -42,6 +43,7 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
 import { getRecentlyAddedItems } from "@/lib/db/recently-added";
 import type { RecentlyAddedItem } from "@/lib/db/recently-added-types";
+import { getForYouBadge, isForYouMatch } from "@/lib/for-you-badge";
 import type { ServerPublic } from "@/lib/types";
 
 interface WatchlistInfo {
@@ -88,6 +90,7 @@ export function RecentlyAdded({
   userId,
 }: RecentlyAddedProps) {
   const [items, setItems] = useState(initialItems);
+  const [forYouOnly, setForYouOnly] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -304,6 +307,14 @@ export function RecentlyAdded({
     return null;
   }
 
+  const forYouCount = items.filter((item) =>
+    isForYouMatch(item.tasteSimilarity),
+  ).length;
+  const visibleItems =
+    forYouOnly && forYouCount > 0
+      ? items.filter((item) => isForYouMatch(item.tasteSimilarity))
+      : items;
+
   return (
     <>
       <div>
@@ -328,6 +339,18 @@ export function RecentlyAdded({
                 >
                   New
                 </Badge>
+                {forYouCount > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={forYouOnly ? "default" : "outline"}
+                    onClick={() => setForYouOnly((prev) => !prev)}
+                    className="ml-auto h-6 gap-1 rounded-full px-2.5 text-[11px]"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    For You ({forYouCount})
+                  </Button>
+                )}
               </h2>
               <p className="text-xs text-muted-foreground mt-1 flex items-center gap-2">
                 <Sparkles className="h-3 w-3" />
@@ -338,11 +361,12 @@ export function RecentlyAdded({
             <div className="">
               <ScrollArea dir="ltr" className="w-full py-1">
                 <div className="flex gap-4 flex-nowrap px-4 w-max">
-                  {items.map((item) => {
+                  {visibleItems.map((item) => {
                     const inWatchlists = itemWatchlists[item.id] || [];
                     const compatibleWatchlists = getCompatibleWatchlists(
                       item.type,
                     );
+                    const forYouBadge = getForYouBadge(item.tasteSimilarity);
 
                     return (
                       <div
@@ -372,6 +396,20 @@ export function RecentlyAdded({
                                     New
                                   </Badge>
                                 </div>
+                                {forYouBadge && (
+                                  <div className="absolute bottom-2 left-2 z-20">
+                                    <Badge
+                                      className={`${forYouBadge.className} backdrop-blur-md border-0 shadow-lg text-[11px] font-medium px-1.5 py-0.5`}
+                                    >
+                                      {forYouBadge.tier === "strong" ? (
+                                        <Sparkles className="h-2.5 w-2.5 mr-1" />
+                                      ) : (
+                                        <TrendingUp className="h-2.5 w-2.5 mr-1" />
+                                      )}
+                                      {forYouBadge.label}
+                                    </Badge>
+                                  </div>
+                                )}
                               </div>
                             </Link>
 

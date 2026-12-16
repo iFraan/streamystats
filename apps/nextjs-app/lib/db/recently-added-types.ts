@@ -19,6 +19,7 @@ export interface RecentlyAddedItem {
   parentThumbImageTag: string | null;
   imageBlurHashes: ImageBlurHashes | null;
   dateCreated: Date | null;
+  tasteSimilarity?: number | null;
 }
 
 export interface RecentlyAddedEpisode extends RecentlyAddedItem {
