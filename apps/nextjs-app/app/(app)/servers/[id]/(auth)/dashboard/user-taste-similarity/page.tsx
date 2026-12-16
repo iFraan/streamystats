@@ -21,6 +21,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { getServer } from "@/lib/db/server";
+import { getTasteUniverse } from "@/lib/db/taste-universe";
 import { getUserTasteSimilarity } from "@/lib/db/user-taste-similarity";
 import { isUserAdmin } from "@/lib/db/users";
 import type {
@@ -28,6 +29,7 @@ import type {
   UserTasteSimilarityPair,
 } from "@/lib/user-taste-similarity";
 import { cn } from "@/lib/utils";
+import { TasteUniverseMap } from "./TasteUniverseMap";
 
 function formatSimilarity(similarity: number | null): string {
   if (similarity === null) {
@@ -143,7 +145,10 @@ export default async function UserTasteSimilarityPage({
     redirect(`/servers/${id}/dashboard`);
   }
 
-  const data = await getUserTasteSimilarity({ serverId: server.id });
+  const [data, universe] = await Promise.all([
+    getUserTasteSimilarity({ serverId: server.id }),
+    getTasteUniverse({ serverId: server.id }),
+  ]);
   const topPairs = data.pairs.slice(0, 10);
   const strongestPair = data.pairs[0];
 
@@ -208,6 +213,10 @@ export default async function UserTasteSimilarityPage({
               </CardContent>
             </Card>
           </div>
+
+          {universe.nodes.length >= 2 && (
+            <TasteUniverseMap server={server} universe={universe} />
+          )}
 
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
             <Card className="min-w-0">
