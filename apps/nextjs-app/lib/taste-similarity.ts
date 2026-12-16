@@ -26,6 +26,61 @@ export function scaleTasteSimilarity(similarity: number): number {
   );
 }
 
+/**
+ * Exact analytical inverse of `scaleTasteSimilarity`, mapping a calibrated
+ * display score in [0, 0.99) back to the raw debiased cosine similarity.
+ */
+export function invertTasteSimilarity(displaySimilarity: number): number {
+  if (!Number.isFinite(displaySimilarity) || displaySimilarity <= 0) {
+    return 0;
+  }
+  if (displaySimilarity >= DISPLAY_CAP) {
+    return 1;
+  }
+
+  const headroom = DISPLAY_CAP - DISPLAY_KNEE;
+  const stretched =
+    displaySimilarity <= DISPLAY_KNEE
+      ? displaySimilarity
+      : DISPLAY_KNEE -
+        headroom * Math.log(1 - (displaySimilarity - DISPLAY_KNEE) / headroom);
+
+  return (stretched / DISPLAY_GAIN) ** (1 / DISPLAY_EXPONENT);
+}
+
+/**
+ * Convert an inclusive displayed match-percentage range (0-100) into raw
+ * pgvector cosine distance bounds (`distance = 1 - rawSimilarity`).
+ *
+ * Uses half-percentage-point edges to match `Math.round` display rounding so
+ * every badge rendered inside [minMatch, maxMatch] passes the SQL filter.
+ */
+export function similarityPercentRangeToDistanceBounds({
+  minMatch,
+  maxMatch,
+}: {
+  minMatch: number;
+  maxMatch: number;
+}): {
+  minDistance: number | null;
+  maxDistance: number | null;
+} {
+  const safeMin = Math.max(0, Math.min(100, Math.round(minMatch)));
+  const safeMax = Math.max(safeMin, Math.min(100, Math.round(maxMatch)));
+
+  const maxDistance =
+    safeMin <= 0
+      ? null
+      : 1 - invertTasteSimilarity(Math.max(0, (safeMin - 0.5) / 100));
+
+  const minDistance =
+    safeMax >= 100
+      ? null
+      : 1 - invertTasteSimilarity(Math.min(DISPLAY_CAP, (safeMax + 0.5) / 100));
+
+  return { minDistance, maxDistance };
+}
+
 export function formatTasteMatchPercent(similarity: number): number {
   return Math.round(scaleTasteSimilarity(similarity) * 100);
 }

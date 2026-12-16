@@ -9,6 +9,7 @@ import type {
   SimilarityExplorerType,
   SimilarityExplorerWatched,
 } from "@/app/(app)/servers/[id]/(auth)/dashboard/similarity/similarity-explorer";
+import { similarityPercentRangeToDistanceBounds } from "@/lib/taste-similarity";
 import { getStatisticsExclusions } from "./exclusions";
 
 const PER_PAGE = 20;
@@ -19,6 +20,7 @@ export type SimilarityExplorerCardItem = Pick<
   | "name"
   | "type"
   | "productionYear"
+  | "communityRating"
   | "primaryImageTag"
   | "primaryImageThumbTag"
   | "primaryImageLogoTag"
@@ -37,6 +39,7 @@ type SimilarityExplorerRawRow = {
   name: string;
   type: string;
   production_year: number | null;
+  community_rating: number | null;
   primary_image_tag: string | null;
   primary_image_thumb_tag: string | null;
   primary_image_logo_tag: string | null;
@@ -93,6 +96,8 @@ function mapExplorerRow(row: SimilarityExplorerRawRow): SimilarityExplorerItem {
       name: row.name,
       type: row.type,
       productionYear: row.production_year,
+      communityRating:
+        row.community_rating !== null ? Number(row.community_rating) : null,
       primaryImageTag: row.primary_image_tag,
       primaryImageThumbTag: row.primary_image_thumb_tag,
       primaryImageLogoTag: row.primary_image_logo_tag,
@@ -119,6 +124,9 @@ export async function getSimilarityExplorerItems({
   sortOrder,
   type,
   watched,
+  minMatch = 0,
+  maxMatch = 100,
+  minRating = null,
 }: {
   serverId: number;
   userId: string;
@@ -128,6 +136,9 @@ export async function getSimilarityExplorerItems({
   sortOrder: SimilarityExplorerSortOrder;
   type: SimilarityExplorerType;
   watched: SimilarityExplorerWatched;
+  minMatch?: number;
+  maxMatch?: number;
+  minRating?: number | null;
 }): Promise<SimilarityExplorerResponse> {
   const [profileDimRows, { itemLibraryExclusion }] = await Promise.all([
     db.execute<{ dims: number }>(sql`
@@ -149,6 +160,11 @@ export async function getSimilarityExplorerItems({
   const dimsRaw = sql.raw(String(dims));
   const queryVectorSql = sql`(SELECT embedding::vector(${dimsRaw}) FROM user_embeddings WHERE server_id = ${serverId} AND user_id = ${userId} LIMIT 1)`;
   const distanceExpr = sql`(items.embedding::vector(${dimsRaw})) <=> (${queryVectorSql})`;
+  const safeCountDistanceExpr = sql`CASE WHEN items.embedding IS NOT NULL AND bit_length(items.embedding_bits) = ${dimsRaw} THEN (items.embedding::vector(${dimsRaw})) <=> (${queryVectorSql}) END`;
+  const { minDistance, maxDistance } = similarityPercentRangeToDistanceBounds({
+    minMatch,
+    maxMatch,
+  });
   const orderBy =
     sortOrder === "asc" ? sql`${distanceExpr} DESC` : sql`${distanceExpr} ASC`;
   const offset = (page - 1) * PER_PAGE;
@@ -190,6 +206,15 @@ export async function getSimilarityExplorerItems({
   } else if (watched === "unwatched") {
     pageConditions.push(sql`NOT ${isWatchedSql}`);
   }
+  if (minDistance !== null) {
+    pageConditions.push(sql`${distanceExpr} >= ${minDistance}::float8`);
+  }
+  if (maxDistance !== null) {
+    pageConditions.push(sql`${distanceExpr} <= ${maxDistance}::float8`);
+  }
+  if (minRating !== null) {
+    pageConditions.push(sql`items.community_rating >= ${minRating}::float8`);
+  }
   const pageWhere = sql.join(pageConditions, sql` AND `);
 
   const baseCountConditions: SQL[] = [
@@ -216,6 +241,19 @@ export async function getSimilarityExplorerItems({
   } else if (watched === "unwatched") {
     filterPredicates.push(sql`NOT ${isWatchedSql}`);
   }
+  if (minDistance !== null) {
+    filterPredicates.push(
+      sql`(${safeCountDistanceExpr}) >= ${minDistance}::float8`,
+    );
+  }
+  if (maxDistance !== null) {
+    filterPredicates.push(
+      sql`(${safeCountDistanceExpr}) <= ${maxDistance}::float8`,
+    );
+  }
+  if (minRating !== null) {
+    filterPredicates.push(sql`items.community_rating >= ${minRating}::float8`);
+  }
   const filteredCountExpr =
     filterPredicates.length > 0
       ? sql`COUNT(*) FILTER (WHERE ${sql.join(filterPredicates, sql` AND `)})::int`
@@ -238,6 +276,7 @@ export async function getSimilarityExplorerItems({
         items.name,
         items.type,
         items.production_year,
+        items.community_rating,
         items.primary_image_tag,
         items.primary_image_thumb_tag,
         items.primary_image_logo_tag,
