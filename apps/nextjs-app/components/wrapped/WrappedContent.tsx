@@ -1,3 +1,4 @@
+import { getWrappedTasteInsights } from "@/lib/db/taste-badges";
 import { getWrappedData } from "@/lib/db/wrapped";
 import type { ServerPublic } from "@/lib/types";
 import {
@@ -9,6 +10,7 @@ import {
   MostPlayedSection,
   MostWatchedPeopleSection,
   RewatchSection,
+  TasteProfileSection,
   YearInNumbersSection,
 } from "./sections";
 
@@ -31,7 +33,10 @@ export async function WrappedContent({
   server,
   isAdminView = false,
 }: WrappedContentProps) {
-  const data = await getWrappedData({ serverId, userId, year });
+  const [data, tasteInsights] = await Promise.all([
+    getWrappedData({ serverId, userId, year }),
+    getWrappedTasteInsights({ serverId, userId, year }).catch(() => null),
+  ]);
 
   const firstGenre = data.overview.firstWatch?.genres?.[0];
   const lastGenre = data.overview.lastWatch?.genres?.[0];
@@ -96,6 +101,13 @@ export async function WrappedContent({
 
       <RewatchSection
         rewatchStats={data.rewatchStats}
+        server={server}
+        serverId={serverId}
+      />
+
+      <TasteProfileSection
+        year={year}
+        insights={tasteInsights}
         server={server}
         serverId={serverId}
       />

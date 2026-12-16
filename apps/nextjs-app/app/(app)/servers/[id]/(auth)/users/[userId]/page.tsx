@@ -16,6 +16,7 @@ import { getAlmostDoneSeries } from "@/lib/db/items";
 import { getUserAnomalies } from "@/lib/db/locations";
 import { getServer } from "@/lib/db/server";
 import { getMostWatchedItems } from "@/lib/db/statistics";
+import { getUserTasteInsights } from "@/lib/db/taste-badges";
 import {
   getUserById,
   getUserGenreStats,
@@ -34,6 +35,7 @@ import { InferWatchtimeManager } from "./InferWatchtimeManager";
 import { TopItemsList } from "./TopItems";
 import UserBadges from "./UserBadges";
 import { UserSimilarity } from "./UserSimilarity";
+import { UserTasteInsightsCard } from "./UserTasteInsightsCard";
 import { WatchTimePerDay } from "./WatchTimePerDay";
 
 export default async function User({
@@ -102,6 +104,7 @@ export default async function User({
     clientNames,
     playMethods,
     inferredSessionCount,
+    tasteInsights,
   ] = await Promise.all([
     getUserWatchStats({ serverId: server.id, userId: user.id }),
     getWatchTimePerWeekDayByType({
@@ -131,6 +134,11 @@ export default async function User({
     getUniqueClientNames(server.id),
     getUniquePlayMethods(server.id),
     getInferredSessionCount(server.id, user.id),
+    getUserTasteInsights({
+      serverId: server.id,
+      userId: user.id,
+      viewerUserId,
+    }).catch(() => ({ eclecticism: null, drift: null })),
   ]);
 
   return (
@@ -153,7 +161,7 @@ export default async function User({
         )}
       </div>
       <div className="flex flex-col gap-4">
-        <UserBadges user={user} />
+        <UserBadges user={user} tasteInsights={tasteInsights} />
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="border rounded-lg p-4">
             <p className="text-sm">Total Plays</p>
@@ -172,6 +180,9 @@ export default async function User({
             </p>
           </div>
         </div>
+      </div>
+      <div className="mt-6">
+        <UserTasteInsightsCard insights={tasteInsights} server={server} />
       </div>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
         <GenreStatsGraph data={genreStats} />
