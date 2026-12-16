@@ -410,3 +410,157 @@ export function buildTasteUniverse({
     pairSimilarities,
   };
 }
+
+export interface TasteUniverseLabelRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+export interface TasteUniverseLabelInput {
+  id: string;
+  x: number;
+  y: number;
+  radius: number;
+  labelWidth: number;
+  priority?: number;
+}
+
+export interface TasteUniverseLabelPlacement {
+  dx: number;
+  dy: number;
+  anchor: "start" | "middle" | "end";
+  visible: boolean;
+}
+
+const LABEL_MAX_OVERLAP_RATIO = 0.3;
+const LABEL_OUT_OF_BOUNDS_WEIGHT = 4;
+
+function rectOverlapArea(
+  a: TasteUniverseLabelRect,
+  b: TasteUniverseLabelRect,
+): number {
+  const width = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+  const height = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+  return width > 0 && height > 0 ? width * height : 0;
+}
+
+function rectArea(rect: TasteUniverseLabelRect): number {
+  return Math.max(0, rect.x1 - rect.x0) * Math.max(0, rect.y1 - rect.y0);
+}
+
+/**
+ * Greedy label placement for the taste map. Each label tries eight slots
+ * around its node (below first, since that is where readers expect it) and
+ * takes the one overlapping the least with other nodes, already placed labels
+ * and caller-supplied obstacles. Labels that cannot find a mostly free slot are
+ * flagged invisible so tight clusters stay legible instead of smearing names
+ * on top of each other.
+ */
+export function layoutTasteUniverseLabels({
+  nodes,
+  labelHeight,
+  gap,
+  bounds,
+  obstacles = [],
+}: {
+  nodes: TasteUniverseLabelInput[];
+  labelHeight: number;
+  gap: number;
+  bounds: TasteUniverseLabelRect;
+  obstacles?: TasteUniverseLabelRect[];
+}): Record<string, TasteUniverseLabelPlacement> {
+  const nodeRects = nodes.map((node) => ({
+    id: node.id,
+    rect: {
+      x0: node.x - node.radius,
+      y0: node.y - node.radius,
+      x1: node.x + node.radius,
+      y1: node.y + node.radius,
+    },
+  }));
+
+  const ordered = nodes
+    .map((node, index) => ({ node, index }))
+    .sort(
+      (a, b) =>
+        (b.node.priority ?? 0) - (a.node.priority ?? 0) || a.index - b.index,
+    );
+
+  const placedRects: TasteUniverseLabelRect[] = [];
+  const placements: Record<string, TasteUniverseLabelPlacement> = {};
+  const boundsArea = rectArea(bounds);
+
+  for (const { node } of ordered) {
+    const halfHeight = labelHeight / 2;
+    const vertical = node.radius + gap + halfHeight;
+    const horizontal = node.radius + gap;
+    const diagonal = node.radius * 0.7 + gap;
+    const candidates: Array<Omit<TasteUniverseLabelPlacement, "visible">> = [
+      { dx: 0, dy: vertical, anchor: "middle" },
+      { dx: 0, dy: -vertical, anchor: "middle" },
+      { dx: horizontal, dy: 0, anchor: "start" },
+      { dx: -horizontal, dy: 0, anchor: "end" },
+      { dx: diagonal, dy: diagonal + halfHeight, anchor: "start" },
+      { dx: -diagonal, dy: diagonal + halfHeight, anchor: "end" },
+      { dx: diagonal, dy: -(diagonal + halfHeight), anchor: "start" },
+      { dx: -diagonal, dy: -(diagonal + halfHeight), anchor: "end" },
+    ];
+
+    let best: {
+      candidate: Omit<TasteUniverseLabelPlacement, "visible">;
+      rect: TasteUniverseLabelRect;
+      cost: number;
+    } | null = null;
+
+    for (const candidate of candidates) {
+      const anchorX = node.x + candidate.dx;
+      const centerY = node.y + candidate.dy;
+      const x0 =
+        candidate.anchor === "start"
+          ? anchorX
+          : candidate.anchor === "end"
+            ? anchorX - node.labelWidth
+            : anchorX - node.labelWidth / 2;
+      const rect: TasteUniverseLabelRect = {
+        x0,
+        y0: centerY - halfHeight,
+        x1: x0 + node.labelWidth,
+        y1: centerY + halfHeight,
+      };
+
+      let cost = 0;
+      for (const other of nodeRects) {
+        if (other.id === node.id) continue;
+        cost += rectOverlapArea(rect, other.rect);
+      }
+      for (const placed of placedRects) {
+        cost += rectOverlapArea(rect, placed);
+      }
+      for (const obstacle of obstacles) {
+        cost += rectOverlapArea(rect, obstacle);
+      }
+      if (boundsArea > 0) {
+        const outside = rectArea(rect) - rectOverlapArea(rect, bounds);
+        cost += outside * LABEL_OUT_OF_BOUNDS_WEIGHT;
+      }
+
+      if (!best || cost < best.cost - 1e-9) {
+        best = { candidate, rect, cost };
+      }
+      if (cost <= 1e-9) break;
+    }
+
+    if (!best) continue;
+
+    const area = rectArea(best.rect);
+    const visible = area <= 0 || best.cost / area <= LABEL_MAX_OVERLAP_RATIO;
+    if (visible) {
+      placedRects.push(best.rect);
+    }
+    placements[node.id] = { ...best.candidate, visible };
+  }
+
+  return placements;
+}

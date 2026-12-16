@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  COMFORT_ZONES,
   detectComfortZonePreset,
+  getComfortZoneForMatch,
+  getComfortZonesInRange,
   normalizeSimilarityExplorerParams,
 } from "./similarity-explorer";
 
@@ -46,5 +49,39 @@ describe("similarity explorer comfort zone params", () => {
     expect(
       detectComfortZonePreset({ minMatch: 0, maxMatch: 35, minRating: 7 }),
     ).toBe("wildcard");
+  });
+});
+
+describe("comfort zones", () => {
+  test("maps a match percentage onto its zone", () => {
+    expect(getComfortZoneForMatch(0).id).toBe("wildcard");
+    expect(getComfortZoneForMatch(34).id).toBe("wildcard");
+    expect(getComfortZoneForMatch(35).id).toBe("stretch");
+    expect(getComfortZoneForMatch(74).id).toBe("stretch");
+    expect(getComfortZoneForMatch(75).id).toBe("safe");
+    expect(getComfortZoneForMatch(100).id).toBe("safe");
+    expect(getComfortZoneForMatch(Number.NaN).id).toBe("wildcard");
+    expect(getComfortZoneForMatch(140).id).toBe("safe");
+  });
+
+  test("lists the zones a range reaches into, ignoring boundary touches", () => {
+    const ids = (minMatch: number, maxMatch: number) =>
+      getComfortZonesInRange({ minMatch, maxMatch }).map((zone) => zone.id);
+
+    expect(ids(0, 100)).toEqual(["wildcard", "stretch", "safe"]);
+    expect(ids(35, 70)).toEqual(["stretch"]);
+    expect(ids(0, 35)).toEqual(["wildcard"]);
+    expect(ids(75, 100)).toEqual(["safe"]);
+    expect(ids(20, 80)).toEqual(["wildcard", "stretch", "safe"]);
+    expect(ids(80, 20)).toEqual(["wildcard", "stretch", "safe"]);
+    expect(ids(50, 50)).toEqual(["stretch"]);
+  });
+
+  test("zones tile the full scale without gaps", () => {
+    expect(COMFORT_ZONES[0].minMatch).toBe(0);
+    expect(COMFORT_ZONES[COMFORT_ZONES.length - 1].maxMatch).toBe(100);
+    for (let i = 1; i < COMFORT_ZONES.length; i++) {
+      expect(COMFORT_ZONES[i].minMatch).toBe(COMFORT_ZONES[i - 1].maxMatch);
+    }
   });
 });

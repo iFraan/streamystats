@@ -55,6 +55,75 @@ export const COMFORT_ZONE_PRESETS: readonly ComfortZonePreset[] = [
   },
 ];
 
+export type ComfortZoneId = "wildcard" | "stretch" | "safe";
+
+export interface ComfortZone {
+  id: ComfortZoneId;
+  label: string;
+  hint: string;
+  minMatch: number;
+  maxMatch: number;
+}
+
+/**
+ * Contiguous bands along the 0-100 match scale. They follow the preset
+ * boundaries so the slider track can show where a custom range sits.
+ */
+export const COMFORT_ZONES: readonly ComfortZone[] = [
+  {
+    id: "wildcard",
+    label: "Wildcard",
+    hint: "Far outside the usual taste",
+    minMatch: 0,
+    maxMatch: 35,
+  },
+  {
+    id: "stretch",
+    label: "Stretch",
+    hint: "Adjacent to the usual taste",
+    minMatch: 35,
+    maxMatch: 75,
+  },
+  {
+    id: "safe",
+    label: "Safe Bet",
+    hint: "Squarely inside the usual taste",
+    minMatch: 75,
+    maxMatch: 100,
+  },
+];
+
+export function getComfortZoneForMatch(matchPercent: number): ComfortZone {
+  const clamped = Number.isFinite(matchPercent)
+    ? Math.max(0, Math.min(100, matchPercent))
+    : 0;
+  const zone = COMFORT_ZONES.find(
+    (candidate) => clamped < candidate.maxMatch || candidate.maxMatch === 100,
+  );
+  return zone ?? COMFORT_ZONES[0];
+}
+
+/**
+ * Zones a selected range reaches into. A range that only touches a zone at
+ * its boundary does not count, so 35-70 reads as Stretch alone.
+ */
+export function getComfortZonesInRange({
+  minMatch,
+  maxMatch,
+}: {
+  minMatch: number;
+  maxMatch: number;
+}): ComfortZone[] {
+  const low = Math.max(0, Math.min(100, Math.min(minMatch, maxMatch)));
+  const high = Math.max(0, Math.min(100, Math.max(minMatch, maxMatch)));
+  if (low === high) {
+    return [getComfortZoneForMatch(low)];
+  }
+  return COMFORT_ZONES.filter(
+    (zone) => low < zone.maxMatch && high > zone.minMatch,
+  );
+}
+
 export interface SimilarityExplorerSearchParams {
   page?: string;
   search?: string;
