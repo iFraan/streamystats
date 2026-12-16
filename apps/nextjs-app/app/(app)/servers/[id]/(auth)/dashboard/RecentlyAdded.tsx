@@ -10,12 +10,15 @@ import {
   MoreHorizontal,
   Plus,
   Sparkles,
-  TrendingUp,
   Tv,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+  ForYouFilterToggle,
+  ForYouPosterBadge,
+} from "@/app/(app)/servers/[id]/(auth)/dashboard/ForYouBadge";
 import { Poster } from "@/app/(app)/servers/[id]/(auth)/dashboard/Poster";
 import { MarkAsWatchedMenuItem } from "@/components/MarkAsWatchedMenuItem";
 import { Badge } from "@/components/ui/badge";
@@ -67,6 +70,7 @@ const themeConfig = {
     iconBg: "text-amber-500",
     headerBadge: "bg-amber-500/20 text-amber-400",
     itemBadge: "bg-amber-600/90 text-white",
+    filterTone: "amber",
     icon: Film,
     title: "Recently Added Movies",
     description: "Latest movies added to your library",
@@ -77,11 +81,12 @@ const themeConfig = {
     iconBg: "text-purple-500",
     headerBadge: "bg-purple-500/20 text-purple-400",
     itemBadge: "bg-purple-600/90 text-white",
+    filterTone: "purple",
     icon: Tv,
     title: "Recently Added Series",
     description: "Latest series added to your library",
   },
-};
+} as const;
 
 export function RecentlyAdded({
   items: initialItems,
@@ -310,10 +315,10 @@ export function RecentlyAdded({
   const forYouCount = items.filter((item) =>
     isForYouMatch(item.tasteSimilarity),
   ).length;
-  const visibleItems =
-    forYouOnly && forYouCount > 0
-      ? items.filter((item) => isForYouMatch(item.tasteSimilarity))
-      : items;
+  const isFiltered = forYouOnly && forYouCount > 0;
+  const visibleItems = isFiltered
+    ? items.filter((item) => isForYouMatch(item.tasteSimilarity))
+    : items;
 
   return (
     <>
@@ -326,35 +331,35 @@ export function RecentlyAdded({
           />
           <div className="relative z-10">
             <div className="p-4 pb-3">
-              <h2 className="text-lg sm:text-xl font-bold flex items-center gap-2">
-                <div
-                  className={`p-1.5 rounded-lg bg-background/50 ${theme.iconBg}`}
-                >
-                  <Icon className="h-4 w-4" />
-                </div>
-                <span>{theme.title}</span>
-                <Badge
-                  variant="outline"
-                  className={`ml-2 text-[10px] ${theme.headerBadge} border-0`}
-                >
-                  New
-                </Badge>
-                {forYouCount > 0 && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={forYouOnly ? "default" : "outline"}
-                    onClick={() => setForYouOnly((prev) => !prev)}
-                    className="ml-auto h-6 gap-1 rounded-full px-2.5 text-[11px]"
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="text-lg sm:text-xl font-bold flex min-w-0 items-center gap-2">
+                  <div
+                    className={`p-1.5 rounded-lg bg-background/50 ${theme.iconBg}`}
                   >
-                    <Sparkles className="h-3 w-3" />
-                    For You ({forYouCount})
-                  </Button>
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <span className="truncate">{theme.title}</span>
+                  <Badge
+                    variant="outline"
+                    className={`ml-1 text-[10px] ${theme.headerBadge} border-0`}
+                  >
+                    New
+                  </Badge>
+                </h2>
+                {forYouCount > 0 && (
+                  <ForYouFilterToggle
+                    active={isFiltered}
+                    count={forYouCount}
+                    tone={theme.filterTone}
+                    onToggle={() => setForYouOnly((prev) => !prev)}
+                  />
                 )}
-              </h2>
+              </div>
               <p className="text-xs text-muted-foreground mt-1 flex items-center gap-2">
                 <Sparkles className="h-3 w-3" />
-                {theme.description}
+                {isFiltered
+                  ? `Showing ${forYouCount} of ${items.length} recent ${forYouCount === 1 ? "pick" : "picks"} matched to your taste`
+                  : theme.description}
               </p>
             </div>
 
@@ -397,17 +402,8 @@ export function RecentlyAdded({
                                   </Badge>
                                 </div>
                                 {forYouBadge && (
-                                  <div className="absolute bottom-2 left-2 z-20">
-                                    <Badge
-                                      className={`${forYouBadge.className} backdrop-blur-md border-0 shadow-lg text-[11px] font-medium px-1.5 py-0.5`}
-                                    >
-                                      {forYouBadge.tier === "strong" ? (
-                                        <Sparkles className="h-2.5 w-2.5 mr-1" />
-                                      ) : (
-                                        <TrendingUp className="h-2.5 w-2.5 mr-1" />
-                                      )}
-                                      {forYouBadge.label}
-                                    </Badge>
+                                  <div className="absolute inset-x-2 bottom-2 z-20 flex">
+                                    <ForYouPosterBadge badge={forYouBadge} />
                                   </div>
                                 )}
                               </div>

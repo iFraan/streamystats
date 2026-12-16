@@ -1,10 +1,17 @@
-import { Sparkles } from "lucide-react";
+import {
+  Grid3x3,
+  HeartHandshake,
+  type LucideIcon,
+  Sparkles,
+  Trophy,
+  Users,
+} from "lucide-react";
 import { redirect } from "next/navigation";
+import type { ReactNode } from "react";
 import { Container } from "@/components/Container";
 import { FormattedDate } from "@/components/FormattedDate";
 import { PageTitle } from "@/components/PageTitle";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardContent,
@@ -28,7 +35,6 @@ import type {
   UserTasteSimilarityCell,
   UserTasteSimilarityPair,
 } from "@/lib/user-taste-similarity";
-import { cn } from "@/lib/utils";
 import { TasteUniverseMap } from "./TasteUniverseMap";
 
 function formatSimilarity(similarity: number | null): string {
@@ -39,59 +45,50 @@ function formatSimilarity(similarity: number | null): string {
   return `${Math.round(similarity * 100)}%`;
 }
 
-function getSimilarityCellTone(similarity: number | null): {
-  className: string;
-} {
-  if (similarity === null) {
-    return {
-      className: "bg-muted text-muted-foreground",
-    };
-  }
-
-  if (similarity === 1) {
-    return {
-      className: "border-red-700 bg-red-700 text-white",
-    };
-  }
-
-  if (similarity >= 0.6) {
-    return {
-      className: "border-purple-700 bg-purple-700 text-white",
-    };
-  }
-
-  if (similarity >= 0.45) {
-    return {
-      className: "border-emerald-700 bg-emerald-700 text-white",
-    };
-  }
-
-  if (similarity >= 0.25) {
-    return {
-      className: "border-blue-700 bg-blue-700 text-white",
-    };
-  }
-
-  if (similarity < 0.1) {
-    return {
-      className: "border-zinc-800 bg-zinc-800 text-white",
-    };
-  }
-
-  return {
-    className: "border-amber-700 bg-amber-700 text-white",
-  };
+function clampUnit(value: number): number {
+  return Math.max(0, Math.min(1, value));
 }
 
-function SimilarityCell({ cell }: { cell: UserTasteSimilarityCell }) {
-  const tone = getSimilarityCellTone(cell.similarity);
+/**
+ * One-hue sequential scale so the matrix reads as a true heatmap: only the
+ * intensity changes with similarity, matching the "darker is stronger" legend.
+ */
+function getSimilarityFill(similarity: number): string {
+  return `hsla(217, 91%, 60%, ${(0.06 + clampUnit(similarity) * 0.8).toFixed(3)})`;
+}
+
+function hueDotColor(hue: number | undefined): string | undefined {
+  return hue === undefined ? undefined : `hsl(${Math.round(hue)}, 72%, 62%)`;
+}
+
+function HueDot({ hue }: { hue: number | undefined }) {
+  return (
+    <span
+      className="inline-block h-2 w-2 shrink-0 rounded-full bg-muted-foreground/40"
+      style={{ backgroundColor: hueDotColor(hue) }}
+    />
+  );
+}
+
+function SimilarityCell({
+  cell,
+  isSelf,
+}: {
+  cell: UserTasteSimilarityCell;
+  isSelf: boolean;
+}) {
+  if (isSelf || cell.similarity === null) {
+    return (
+      <div className="flex h-11 min-w-16 items-center justify-center rounded-md border border-dashed border-white/10 text-xs text-muted-foreground/60">
+        {isSelf ? "—" : "N/A"}
+      </div>
+    );
+  }
 
   return (
     <div
-      className={cn(
-        "flex h-14 min-w-16 items-center justify-center rounded-md border text-xs font-semibold",
-        tone.className,
-      )}
+      className="flex h-11 min-w-16 items-center justify-center rounded-md border border-white/5 text-xs font-semibold tabular-nums text-white"
+      style={{ backgroundColor: getSimilarityFill(cell.similarity) }}
     >
       {formatSimilarity(cell.similarity)}
     </div>
@@ -101,28 +98,68 @@ function SimilarityCell({ cell }: { cell: UserTasteSimilarityCell }) {
 function TopPairRow({
   pair,
   rank,
+  hueByUserId,
 }: {
   pair: UserTasteSimilarityPair;
   rank: number;
+  hueByUserId: ReadonlyMap<string, number>;
 }) {
   return (
-    <div className="grid grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 rounded-md border px-3 py-2">
-      <span className="text-sm text-muted-foreground">{rank}</span>
-      <div className="min-w-0">
-        <p className="truncate text-sm font-medium">
-          {pair.leftUserName} + {pair.rightUserName}
-        </p>
+    <div className="rounded-md border border-white/10 bg-background/50 px-3 py-2">
+      <div className="grid grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-2.5">
+        <span className="text-xs tabular-nums text-muted-foreground">
+          {rank}
+        </span>
+        <div className="flex min-w-0 flex-col gap-0.5 text-sm font-medium">
+          <span className="flex min-w-0 items-center gap-1.5">
+            <HueDot hue={hueByUserId.get(pair.leftUserId)} />
+            <span className="truncate">{pair.leftUserName}</span>
+          </span>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <HueDot hue={hueByUserId.get(pair.rightUserId)} />
+            <span className="truncate">{pair.rightUserName}</span>
+          </span>
+        </div>
+        <span className="font-mono text-sm font-semibold tabular-nums">
+          {formatSimilarity(pair.similarity)}
+        </span>
       </div>
-      <Badge
-        variant="outline"
-        className={cn(
-          "border text-white",
-          getSimilarityCellTone(pair.similarity).className,
-        )}
-      >
-        {formatSimilarity(pair.similarity)}
-      </Badge>
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/5">
+        <div
+          className="h-full rounded-full bg-blue-500"
+          style={{ width: `${Math.round(clampUnit(pair.similarity) * 100)}%` }}
+        />
+      </div>
     </div>
+  );
+}
+
+function StatCard({
+  icon: Icon,
+  label,
+  hint,
+  children,
+}: {
+  icon: LucideIcon;
+  label: string;
+  hint: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card className="gap-3 py-5">
+      <CardHeader className="flex flex-row items-center justify-between gap-2 px-5">
+        <CardTitle className="text-sm font-medium text-muted-foreground">
+          {label}
+        </CardTitle>
+        <div className="rounded-md bg-blue-500/10 p-1.5 text-blue-400">
+          <Icon className="h-4 w-4" />
+        </div>
+      </CardHeader>
+      <CardContent className="px-5">
+        {children}
+        <p className="mt-1 text-xs text-muted-foreground">{hint}</p>
+      </CardContent>
+    </Card>
   );
 }
 
@@ -151,6 +188,10 @@ export default async function UserTasteSimilarityPage({
   ]);
   const topPairs = data.pairs.slice(0, 10);
   const strongestPair = data.pairs[0];
+  // Reuse the map's hue per user so the matrix and pair list point back to it.
+  const hueByUserId = new Map(
+    universe.nodes.map((node) => [node.userId, node.hue]),
+  );
 
   return (
     <Container>
@@ -171,47 +212,39 @@ export default async function UserTasteSimilarityPage({
       ) : (
         <div className="flex flex-col gap-6">
           <div className="grid gap-4 md:grid-cols-3">
-            <Card>
-              <CardHeader>
-                <CardTitle>Profiles</CardTitle>
-                <CardDescription>Users with taste embeddings</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <p className="text-3xl font-bold">{data.users.length}</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Compared Pairs</CardTitle>
-                <CardDescription>Unique user combinations</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <p className="text-3xl font-bold">{data.pairs.length}</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Closest Match</CardTitle>
-                <CardDescription>
-                  Highest taste similarity in this server
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {strongestPair ? (
-                  <div className="flex flex-col gap-1">
-                    <p className="truncate text-sm font-medium">
-                      {strongestPair.leftUserName} +{" "}
-                      {strongestPair.rightUserName}
-                    </p>
-                    <p className="text-3xl font-bold">
-                      {formatSimilarity(strongestPair.similarity)}
-                    </p>
-                  </div>
-                ) : (
-                  <p className="text-sm text-muted-foreground">N/A</p>
-                )}
-              </CardContent>
-            </Card>
+            <StatCard
+              icon={Users}
+              label="Profiles"
+              hint="Users with taste embeddings"
+            >
+              <p className="text-3xl font-bold tabular-nums">
+                {data.users.length}
+              </p>
+            </StatCard>
+            <StatCard
+              icon={Grid3x3}
+              label="Compared Pairs"
+              hint="Unique user combinations"
+            >
+              <p className="text-3xl font-bold tabular-nums">
+                {data.pairs.length}
+              </p>
+            </StatCard>
+            <StatCard
+              icon={HeartHandshake}
+              label="Closest Match"
+              hint={
+                strongestPair
+                  ? `${strongestPair.leftUserName} + ${strongestPair.rightUserName}`
+                  : "Highest taste similarity in this server"
+              }
+            >
+              <p className="text-3xl font-bold tabular-nums">
+                {strongestPair
+                  ? formatSimilarity(strongestPair.similarity)
+                  : "N/A"}
+              </p>
+            </StatCard>
           </div>
 
           {universe.nodes.length >= 2 && (
@@ -220,11 +253,26 @@ export default async function UserTasteSimilarityPage({
 
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
             <Card className="min-w-0">
-              <CardHeader>
-                <CardTitle>Taste Matrix</CardTitle>
-                <CardDescription>
-                  Darker cells mean stronger similarity between two users.
-                </CardDescription>
+              <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div className="space-y-1.5">
+                  <CardTitle className="flex items-center gap-2">
+                    <Grid3x3 className="h-5 w-5 text-blue-400" />
+                    Taste Matrix
+                  </CardTitle>
+                  <CardDescription>
+                    Brighter cells mean stronger similarity between two users.
+                  </CardDescription>
+                </div>
+                <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                  <span>0%</span>
+                  <span
+                    className="h-2 w-24 rounded-full"
+                    style={{
+                      backgroundImage: `linear-gradient(90deg, ${getSimilarityFill(0)}, ${getSimilarityFill(1)})`,
+                    }}
+                  />
+                  <span>100%</span>
+                </div>
               </CardHeader>
               <CardContent>
                 <div className="overflow-auto rounded-md border">
@@ -239,8 +287,9 @@ export default async function UserTasteSimilarityPage({
                             key={user.userId}
                             className="min-w-20 text-center"
                           >
-                            <span className="block truncate">
-                              {user.userName}
+                            <span className="flex items-center justify-center gap-1.5">
+                              <HueDot hue={hueByUserId.get(user.userId)} />
+                              <span className="truncate">{user.userName}</span>
                             </span>
                           </TableHead>
                         ))}
@@ -251,7 +300,8 @@ export default async function UserTasteSimilarityPage({
                         <TableRow key={row.userId}>
                           <TableCell className="sticky left-0 z-10 min-w-40 bg-card">
                             <div className="flex flex-col gap-1">
-                              <span className="font-medium">
+                              <span className="flex items-center gap-1.5 font-medium">
+                                <HueDot hue={hueByUserId.get(row.userId)} />
                                 {row.userName}
                               </span>
                               <span className="text-xs text-muted-foreground">
@@ -266,9 +316,12 @@ export default async function UserTasteSimilarityPage({
                           {row.cells.map((cell) => (
                             <TableCell
                               key={cell.userId}
-                              className="p-2 text-center"
+                              className="p-1.5 text-center"
                             >
-                              <SimilarityCell cell={cell} />
+                              <SimilarityCell
+                                cell={cell}
+                                isSelf={cell.userId === row.userId}
+                              />
                             </TableCell>
                           ))}
                         </TableRow>
@@ -281,7 +334,10 @@ export default async function UserTasteSimilarityPage({
 
             <Card>
               <CardHeader>
-                <CardTitle>Closest Pairs</CardTitle>
+                <CardTitle className="flex items-center gap-2">
+                  <Trophy className="h-5 w-5 text-blue-400" />
+                  Closest Pairs
+                </CardTitle>
                 <CardDescription>
                   Top taste matches by cosine similarity
                 </CardDescription>
@@ -293,6 +349,7 @@ export default async function UserTasteSimilarityPage({
                       key={`${pair.leftUserId}-${pair.rightUserId}`}
                       pair={pair}
                       rank={index + 1}
+                      hueByUserId={hueByUserId}
                     />
                   ))}
                 </div>

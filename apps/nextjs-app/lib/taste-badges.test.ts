@@ -2,9 +2,12 @@ import { describe, expect, test } from "bun:test";
 import {
   computePairwiseEclecticism,
   computeTasteDriftScore,
+  ECLECTICISM_SPECTRUM,
   getEclecticismBadge,
   getTasteDriftBadge,
+  getTasteSpectrumPosition,
   summarizeTopGenres,
+  TASTE_DRIFT_SPECTRUM,
 } from "./taste-badges";
 
 describe("computePairwiseEclecticism", () => {
@@ -80,5 +83,57 @@ describe("taste badge classification", () => {
         2,
       ),
     ).toEqual(["Sci-Fi", "Thriller"]);
+  });
+});
+
+describe("getTasteSpectrumPosition", () => {
+  test("places tier thresholds on equal-width segment boundaries", () => {
+    const at = (score: number) =>
+      getTasteSpectrumPosition({ score, spectrum: ECLECTICISM_SPECTRUM });
+
+    expect(at(0)).toBe(0);
+    expect(at(0.58)).toBeCloseTo(25, 8);
+    expect(at(0.72)).toBeCloseTo(50, 8);
+    expect(at(0.84)).toBeCloseTo(75, 8);
+    expect(at(1)).toBe(100);
+    expect(at(0.29)).toBeCloseTo(12.5, 8);
+    expect(at(0.92)).toBeCloseTo(87.5, 8);
+  });
+
+  test("keeps the marker inside the segment of the badge tier", () => {
+    for (const score of [0.1, 0.57, 0.6, 0.71, 0.8, 0.9]) {
+      const badge = getEclecticismBadge(score);
+      const index = ECLECTICISM_SPECTRUM.findIndex(
+        (stop) => stop.tier === badge?.tier,
+      );
+      const position = getTasteSpectrumPosition({
+        score,
+        spectrum: ECLECTICISM_SPECTRUM,
+      });
+      expect(position).toBeGreaterThanOrEqual(index * 25);
+      expect(position).toBeLessThanOrEqual((index + 1) * 25);
+    }
+
+    for (const score of [0.05, 0.2, 0.35, 0.7]) {
+      const badge = getTasteDriftBadge(score);
+      const index = TASTE_DRIFT_SPECTRUM.findIndex(
+        (stop) => stop.tier === badge?.tier,
+      );
+      const position = getTasteSpectrumPosition({
+        score,
+        spectrum: TASTE_DRIFT_SPECTRUM,
+      });
+      expect(position).toBeGreaterThanOrEqual((index * 100) / 3);
+      expect(position).toBeLessThanOrEqual(((index + 1) * 100) / 3);
+    }
+  });
+
+  test("clamps out-of-range and non-finite scores", () => {
+    const at = (score: number) =>
+      getTasteSpectrumPosition({ score, spectrum: TASTE_DRIFT_SPECTRUM });
+    expect(at(-1)).toBe(0);
+    expect(at(2)).toBe(100);
+    expect(at(Number.NaN)).toBe(0);
+    expect(getTasteSpectrumPosition({ score: 0.5, spectrum: [] })).toBe(0);
   });
 });

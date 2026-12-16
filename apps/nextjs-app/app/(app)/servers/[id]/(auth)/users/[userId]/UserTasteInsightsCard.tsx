@@ -1,6 +1,8 @@
 import { Activity, ArrowUpRight, Compass, Sparkles } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { Poster } from "@/app/(app)/servers/[id]/(auth)/dashboard/Poster";
+import { TasteSpectrum } from "@/components/TasteSpectrum";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -10,7 +12,12 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import type { UserTasteInsights } from "@/lib/db/taste-badges";
-import { getEclecticismBadge, getTasteDriftBadge } from "@/lib/taste-badges";
+import {
+  ECLECTICISM_SPECTRUM,
+  getEclecticismBadge,
+  getTasteDriftBadge,
+  TASTE_DRIFT_SPECTRUM,
+} from "@/lib/taste-badges";
 import {
   formatTasteMatchPercent,
   getTasteSimilarityColor,
@@ -22,6 +29,14 @@ import { cn } from "@/lib/utils";
 interface UserTasteInsightsCardProps {
   insights: UserTasteInsights;
   server: ServerPublic;
+}
+
+function SectionLabel({ children }: { children: ReactNode }) {
+  return (
+    <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+      {children}
+    </p>
+  );
 }
 
 export function UserTasteInsightsCard({
@@ -39,42 +54,43 @@ export function UserTasteInsightsCard({
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {eclecticismBadge && insights.eclecticism && (
         <Card>
-          <CardHeader className="pb-3">
+          <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-base">
-                <Compass className="h-4 w-4 text-primary" />
+                <Compass className="h-4 w-4 text-blue-400" />
                 Taste Eclecticism
               </CardTitle>
               <Badge
                 variant="outline"
                 className={eclecticismBadge.badgeClassName}
               >
-                {eclecticismBadge.label} · {eclecticismBadge.scorePercent}%
+                {eclecticismBadge.label}
               </Badge>
             </div>
-            <CardDescription>{eclecticismBadge.description}</CardDescription>
+            <CardDescription>
+              How widely this profile roams across the library.
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
-            <div className="space-y-1.5">
-              <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-gradient-to-r from-purple-500/40 via-emerald-500/40 to-amber-500/40">
-                <div
-                  className="absolute top-0 bottom-0 w-1.5 -translate-x-1/2 rounded-full bg-white shadow"
-                  style={{
-                    left: `${Math.max(3, Math.min(97, eclecticismBadge.scorePercent))}%`,
-                  }}
-                />
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                <span>Specialist</span>
-                <span>Curated</span>
-                <span>Explorer</span>
-                <span>Omnivore</span>
-              </div>
+          <CardContent className="flex flex-1 flex-col gap-5">
+            <div className="flex items-end gap-4">
+              <p className="text-4xl font-bold leading-none tabular-nums">
+                {eclecticismBadge.scorePercent}
+                <span className="text-xl text-muted-foreground">%</span>
+              </p>
+              <p className="pb-0.5 text-sm leading-snug text-muted-foreground">
+                {eclecticismBadge.description}
+              </p>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <TasteSpectrum
+              spectrum={ECLECTICISM_SPECTRUM}
+              score={insights.eclecticism.score}
+              activeTier={eclecticismBadge.tier}
+              ariaLabel={`Taste eclecticism ${eclecticismBadge.scorePercent}%, ${eclecticismBadge.label}`}
+            />
+            <p className="mt-auto border-t border-white/5 pt-3 text-xs text-muted-foreground">
               Unbiased spread across{" "}
-              <span className="font-medium text-foreground">
-                {insights.eclecticism.itemCount}
+              <span className="font-medium tabular-nums text-foreground">
+                {insights.eclecticism.itemCount.toLocaleString()}
               </span>{" "}
               embedded titles watched.
             </p>
@@ -84,67 +100,92 @@ export function UserTasteInsightsCard({
 
       {driftBadge && insights.drift && (
         <Card>
-          <CardHeader className="pb-3">
+          <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-base">
-                <Activity className="h-4 w-4 text-primary" />
+                <Activity className="h-4 w-4 text-blue-400" />
                 Current Mood vs. All-Time Taste
               </CardTitle>
               <Badge variant="outline" className={driftBadge.badgeClassName}>
-                {driftBadge.label} · {driftBadge.driftPercent}%
+                {driftBadge.label}
               </Badge>
             </div>
             <CardDescription>
               Last {insights.drift.windowDays} days (
-              {insights.drift.recentItemCount} titles) compared against all-time
+              {insights.drift.recentItemCount} titles) against the all-time
               profile.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {insights.drift.pullingTowardGenres.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-muted-foreground">
-                  Pulling toward:
-                </span>
-                {insights.drift.pullingTowardGenres.map((genre) => (
-                  <Badge key={genre} variant="secondary" className="text-xs">
-                    {genre}
-                  </Badge>
-                ))}
-              </div>
-            )}
+          <CardContent className="flex flex-1 flex-col gap-5">
+            <div className="flex items-end gap-4">
+              <p className="text-4xl font-bold leading-none tabular-nums">
+                {driftBadge.driftPercent}
+                <span className="text-xl text-muted-foreground">%</span>
+              </p>
+              <p className="pb-0.5 text-sm leading-snug text-muted-foreground">
+                {driftBadge.description}
+              </p>
+            </div>
+            <TasteSpectrum
+              spectrum={TASTE_DRIFT_SPECTRUM}
+              score={insights.drift.score}
+              activeTier={driftBadge.tier}
+              ariaLabel={`Taste drift ${driftBadge.driftPercent}%, ${driftBadge.label}`}
+            />
 
-            {insights.drift.recentDrivers.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-xs text-muted-foreground">
-                  Driven by:
-                </span>
-                {insights.drift.recentDrivers.map((item) => (
-                  <Link
-                    key={item.id}
-                    href={`/servers/${server.id}/library/${item.id}`}
-                    className="inline-flex items-center gap-1 rounded-md border bg-background/60 px-2 py-0.5 text-xs transition-colors hover:border-primary/50 hover:text-primary"
-                  >
-                    {item.name}
-                    <ArrowUpRight className="h-3 w-3 opacity-60" />
-                  </Link>
-                ))}
+            {(insights.drift.pullingTowardGenres.length > 0 ||
+              insights.drift.recentDrivers.length > 0) && (
+              <div className="grid gap-4 border-t border-white/5 pt-4 sm:grid-cols-2">
+                {insights.drift.pullingTowardGenres.length > 0 && (
+                  <div className="space-y-2">
+                    <SectionLabel>Pulling toward</SectionLabel>
+                    <div className="flex flex-wrap gap-1.5">
+                      {insights.drift.pullingTowardGenres.map((genre) => (
+                        <Badge
+                          key={genre}
+                          variant="secondary"
+                          className="text-xs font-medium"
+                        >
+                          {genre}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {insights.drift.recentDrivers.length > 0 && (
+                  <div className="min-w-0 space-y-2">
+                    <SectionLabel>Driven by</SectionLabel>
+                    <div className="flex flex-col gap-1">
+                      {insights.drift.recentDrivers.map((item) => (
+                        <Link
+                          key={item.id}
+                          href={`/servers/${server.id}/library/${item.id}`}
+                          className="group inline-flex min-w-0 items-center gap-1 text-xs text-foreground/90 transition-colors hover:text-primary"
+                        >
+                          <span className="truncate">{item.name}</span>
+                          <ArrowUpRight className="h-3 w-3 shrink-0 opacity-50 transition-opacity group-hover:opacity-100" />
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
             {insights.drift.pullRecommendations.length > 0 && (
-              <div className="space-y-2 pt-1">
-                <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                  <Sparkles className="h-3.5 w-3.5 text-primary" />
+              <div className="space-y-2 border-t border-white/5 pt-4">
+                <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                  <Sparkles className="h-3 w-3 text-blue-400" />
                   Lean into this mood
                 </p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                   {insights.drift.pullRecommendations.map(
                     ({ item, similarity }) => (
                       <Link
                         key={item.id}
                         href={`/servers/${server.id}/library/${item.id}`}
-                        className="group flex items-center gap-2.5 rounded-md border bg-background/50 p-1.5 transition-colors hover:border-primary/50"
+                        className="group flex items-center gap-2.5 rounded-md border border-white/10 bg-background/50 p-1.5 pr-2.5 transition-colors hover:border-primary/40 hover:bg-white/5"
                       >
                         <Poster
                           item={item}
@@ -163,7 +204,7 @@ export function UserTasteInsightsCard({
                         </div>
                         <span
                           className={cn(
-                            "shrink-0 text-xs font-semibold",
+                            "shrink-0 text-xs font-semibold tabular-nums",
                             getTasteSimilarityColor(
                               scaleTasteSimilarity(similarity),
                             ),

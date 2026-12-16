@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   buildTasteUniverse,
+  layoutTasteUniverseLabels,
   makeUserPairKey,
   type TasteUniverseUserInput,
 } from "./taste-universe";
@@ -113,5 +114,118 @@ describe("buildTasteUniverse", () => {
       expect(Number.isFinite(node.x)).toBe(true);
       expect(Number.isFinite(node.y)).toBe(true);
     }
+  });
+});
+
+describe("layoutTasteUniverseLabels", () => {
+  const bounds = { x0: -150, y0: -120, x1: 150, y1: 120 };
+
+  function toRect(
+    node: { x: number; y: number; labelWidth: number },
+    placement: { dx: number; dy: number; anchor: "start" | "middle" | "end" },
+    labelHeight: number,
+  ) {
+    const anchorX = node.x + placement.dx;
+    const x0 =
+      placement.anchor === "start"
+        ? anchorX
+        : placement.anchor === "end"
+          ? anchorX - node.labelWidth
+          : anchorX - node.labelWidth / 2;
+    const centerY = node.y + placement.dy;
+    return {
+      x0,
+      y0: centerY - labelHeight / 2,
+      x1: x0 + node.labelWidth,
+      y1: centerY + labelHeight / 2,
+    };
+  }
+
+  test("places an isolated label centered below its node", () => {
+    const result = layoutTasteUniverseLabels({
+      nodes: [{ id: "a", x: 0, y: 0, radius: 6, labelWidth: 30 }],
+      labelHeight: 8,
+      gap: 2,
+      bounds,
+    });
+    expect(result.a).toEqual({
+      dx: 0,
+      dy: 12,
+      anchor: "middle",
+      visible: true,
+    });
+  });
+
+  test("keeps labels of neighbouring nodes from overlapping", () => {
+    const nodes = [
+      { id: "a", x: 0, y: 0, radius: 6, labelWidth: 40 },
+      { id: "b", x: 14, y: 2, radius: 6, labelWidth: 40 },
+      { id: "c", x: -12, y: 4, radius: 6, labelWidth: 40 },
+    ];
+    const labelHeight = 8;
+    const result = layoutTasteUniverseLabels({
+      nodes,
+      labelHeight,
+      gap: 2,
+      bounds,
+    });
+
+    const rects = nodes
+      .filter((node) => result[node.id]?.visible)
+      .map((node) => toRect(node, result[node.id], labelHeight));
+    expect(rects.length).toBeGreaterThanOrEqual(2);
+
+    for (let i = 0; i < rects.length; i++) {
+      for (let j = i + 1; j < rects.length; j++) {
+        const width =
+          Math.min(rects[i].x1, rects[j].x1) -
+          Math.max(rects[i].x0, rects[j].x0);
+        const height =
+          Math.min(rects[i].y1, rects[j].y1) -
+          Math.max(rects[i].y0, rects[j].y0);
+        const overlap = width > 0 && height > 0 ? width * height : 0;
+        expect(overlap).toBeLessThanOrEqual(40 * labelHeight * 0.3);
+      }
+    }
+  });
+
+  test("moves a label away from an obstacle and out-of-bounds slots", () => {
+    const result = layoutTasteUniverseLabels({
+      nodes: [{ id: "a", x: 0, y: 110, radius: 6, labelWidth: 30 }],
+      labelHeight: 8,
+      gap: 2,
+      bounds,
+    });
+    expect(result.a.dy).toBeLessThan(0);
+
+    const blocked = layoutTasteUniverseLabels({
+      nodes: [{ id: "a", x: 0, y: 0, radius: 6, labelWidth: 30 }],
+      labelHeight: 8,
+      gap: 2,
+      bounds,
+      obstacles: [{ x0: -20, y0: 7, x1: 20, y1: 18 }],
+    });
+    expect(blocked.a).toMatchObject({ dx: 0, dy: -12, visible: true });
+  });
+
+  test("hides labels that cannot find a free slot and honours priority", () => {
+    const nodes = Array.from({ length: 6 }, (_, index) => ({
+      id: `n${index}`,
+      x: 0,
+      y: 0,
+      radius: 6,
+      labelWidth: 60,
+      priority: index === 5 ? 1 : 0,
+    }));
+    const result = layoutTasteUniverseLabels({
+      nodes,
+      labelHeight: 8,
+      gap: 2,
+      bounds: { x0: -40, y0: -20, x1: 40, y1: 20 },
+    });
+    expect(result.n5.visible).toBe(true);
+    expect(Object.values(result).some((placement) => !placement.visible)).toBe(
+      true,
+    );
   });
 });

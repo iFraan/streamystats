@@ -11,6 +11,7 @@ export interface ForYouBadge {
   percent: number;
   label: string;
   className: string;
+  accentClassName: string;
 }
 
 /**
@@ -36,7 +37,8 @@ export function getForYouBadge(
       tier: "strong",
       percent,
       label: `For You · ${percent}%`,
-      className: "bg-emerald-600/90 text-white",
+      className: "bg-black/70 text-white ring-emerald-400/45",
+      accentClassName: "text-emerald-300",
     };
   }
 
@@ -44,7 +46,8 @@ export function getForYouBadge(
     tier: "good",
     percent,
     label: `${percent}% match`,
-    className: "bg-background/90 text-blue-400",
+    className: "bg-black/60 text-white/85 ring-white/15",
+    accentClassName: "text-sky-300",
   };
 }
 

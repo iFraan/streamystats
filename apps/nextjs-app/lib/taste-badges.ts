@@ -25,6 +25,64 @@ export interface TasteDriftBadge {
   badgeClassName: string;
 }
 
+export interface TasteSpectrumStop<Tier extends string> {
+  tier: Tier;
+  label: string;
+  /** Exclusive upper score bound of the tier, on the 0-1 scale. */
+  upperBound: number;
+}
+
+export const ECLECTICISM_SPECTRUM: readonly TasteSpectrumStop<EclecticismTier>[] =
+  [
+    { tier: "specialist", label: "Specialist", upperBound: 0.58 },
+    { tier: "curated", label: "Curated", upperBound: 0.72 },
+    { tier: "explorer", label: "Explorer", upperBound: 0.84 },
+    { tier: "omnivore", label: "Omnivore", upperBound: 1 },
+  ];
+
+export const TASTE_DRIFT_SPECTRUM: readonly TasteSpectrumStop<TasteDriftTier>[] =
+  [
+    { tier: "steady", label: "Steady", upperBound: 0.18 },
+    { tier: "shifting", label: "Mild Shift", upperBound: 0.36 },
+    { tier: "new-era", label: "New Era", upperBound: 1 },
+  ];
+
+/**
+ * Map a 0-1 score onto a spectrum drawn with equal-width tier segments.
+ * Tier thresholds are unevenly spaced, so a linear marker would sit under the
+ * wrong label; interpolating inside the matching tier keeps marker and label
+ * in agreement. Returns a 0-100 percentage along the track.
+ */
+export function getTasteSpectrumPosition<Tier extends string>({
+  score,
+  spectrum,
+}: {
+  score: number;
+  spectrum: readonly TasteSpectrumStop<Tier>[];
+}): number {
+  if (spectrum.length === 0 || !Number.isFinite(score)) {
+    return 0;
+  }
+
+  const clamped = Math.max(0, Math.min(1, score));
+  const segmentWidth = 100 / spectrum.length;
+  let lowerBound = 0;
+
+  for (let index = 0; index < spectrum.length; index++) {
+    const upperBound = spectrum[index].upperBound;
+    const isLast = index === spectrum.length - 1;
+    if (clamped < upperBound || isLast) {
+      const span = upperBound - lowerBound;
+      const within =
+        span > 0 ? Math.max(0, Math.min(1, (clamped - lowerBound) / span)) : 0;
+      return (index + within) * segmentWidth;
+    }
+    lowerBound = upperBound;
+  }
+
+  return 100;
+}
+
 /**
  * Compute the unbiased weighted mean pairwise cosine distance across distinct
  * watched items in O(1) from linear aggregates:

@@ -9,8 +9,8 @@ import {
   Calendar,
   CalendarDays,
   Clock,
-  Compass,
   EyeOff,
+  Gem,
   Library,
   ListVideo,
   type LucideIcon,
@@ -123,7 +123,7 @@ const admin_items = [
   {
     title: "Catalog Intelligence",
     url: "/dashboard/catalog-intelligence",
-    icon: Compass,
+    icon: Gem,
   },
 ];
 

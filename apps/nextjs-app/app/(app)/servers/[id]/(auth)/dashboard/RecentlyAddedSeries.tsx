@@ -9,12 +9,15 @@ import {
   MoreHorizontal,
   Plus,
   Sparkles,
-  TrendingUp,
   Tv,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+  ForYouFilterToggle,
+  ForYouPosterBadge,
+} from "@/app/(app)/servers/[id]/(auth)/dashboard/ForYouBadge";
 import { Poster } from "@/app/(app)/servers/[id]/(auth)/dashboard/Poster";
 import { MarkAsWatchedMenuItem } from "@/components/MarkAsWatchedMenuItem";
 import { Badge } from "@/components/ui/badge";
@@ -383,10 +386,10 @@ export function RecentlyAddedSeries({
   const forYouCount = items.filter((group) =>
     isForYouMatch(group.series.tasteSimilarity),
   ).length;
-  const visibleItems =
-    forYouOnly && forYouCount > 0
-      ? items.filter((group) => isForYouMatch(group.series.tasteSimilarity))
-      : items;
+  const isFiltered = forYouOnly && forYouCount > 0;
+  const visibleItems = isFiltered
+    ? items.filter((group) => isForYouMatch(group.series.tasteSimilarity))
+    : items;
 
   return (
     <>
@@ -395,33 +398,33 @@ export function RecentlyAddedSeries({
           <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_var(--tw-gradient-stops))] from-purple-500/20 via-transparent to-transparent opacity-50" />
           <div className="relative z-10">
             <div className="p-4 pb-3">
-              <h2 className="text-lg sm:text-xl font-bold flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-background/50 text-purple-500">
-                  <Tv className="h-4 w-4" />
-                </div>
-                <span>Recently Added Series</span>
-                <Badge
-                  variant="outline"
-                  className="ml-2 text-[10px] bg-purple-500/20 text-purple-400 border-0"
-                >
-                  New
-                </Badge>
-                {forYouCount > 0 && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant={forYouOnly ? "default" : "outline"}
-                    onClick={() => setForYouOnly((prev) => !prev)}
-                    className="ml-auto h-6 gap-1 rounded-full px-2.5 text-[11px]"
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="text-lg sm:text-xl font-bold flex min-w-0 items-center gap-2">
+                  <div className="p-1.5 rounded-lg bg-background/50 text-purple-500">
+                    <Tv className="h-4 w-4" />
+                  </div>
+                  <span className="truncate">Recently Added Series</span>
+                  <Badge
+                    variant="outline"
+                    className="ml-1 text-[10px] bg-purple-500/20 text-purple-400 border-0"
                   >
-                    <Sparkles className="h-3 w-3" />
-                    For You ({forYouCount})
-                  </Button>
+                    New
+                  </Badge>
+                </h2>
+                {forYouCount > 0 && (
+                  <ForYouFilterToggle
+                    active={isFiltered}
+                    count={forYouCount}
+                    tone="purple"
+                    onToggle={() => setForYouOnly((prev) => !prev)}
+                  />
                 )}
-              </h2>
+              </div>
               <p className="text-xs text-muted-foreground mt-1 flex items-center gap-2">
                 <Sparkles className="h-3 w-3" />
-                Latest series and episodes added to your library
+                {isFiltered
+                  ? `Showing ${forYouCount} of ${items.length} recent series matched to your taste`
+                  : "Latest series and episodes added to your library"}
               </p>
             </div>
 
@@ -475,17 +478,8 @@ export function RecentlyAddedSeries({
                                   </Badge>
                                 </div>
                                 {forYouBadge && (
-                                  <div className="absolute bottom-2 left-2 z-20">
-                                    <Badge
-                                      className={`${forYouBadge.className} backdrop-blur-md border-0 shadow-lg text-[11px] font-medium px-1.5 py-0.5`}
-                                    >
-                                      {forYouBadge.tier === "strong" ? (
-                                        <Sparkles className="h-2.5 w-2.5 mr-1" />
-                                      ) : (
-                                        <TrendingUp className="h-2.5 w-2.5 mr-1" />
-                                      )}
-                                      {forYouBadge.label}
-                                    </Badge>
+                                  <div className="absolute inset-x-2 bottom-2 z-20 flex">
+                                    <ForYouPosterBadge badge={forYouBadge} />
                                   </div>
                                 )}
                               </div>
