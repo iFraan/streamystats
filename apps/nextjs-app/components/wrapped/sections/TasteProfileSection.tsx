@@ -13,6 +13,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { TasteSpectrum } from "@/components/TasteSpectrum";
 import type { WrappedTasteInsights } from "@/lib/db/taste-badges";
+import { getInternalUrl } from "@/lib/server-url";
 import {
   ECLECTICISM_SPECTRUM,
   getEclecticismBadge,
@@ -144,7 +145,7 @@ export function TasteProfileSection({
 
   const outlierImageUrl = outlier
     ? getJellyfinImageUrl(
-        server.url,
+        getInternalUrl(server),
         outlier.item.id,
         outlier.item.primaryImageTag,
       )
