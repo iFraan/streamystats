@@ -29,6 +29,7 @@ import {
   type UserSummary,
   userSummaryColumns,
 } from "./row-columns";
+import { viewerItemStats } from "./viewer-item-stats";
 
 export interface ItemStats {
   totalViews: number;
@@ -375,12 +376,12 @@ export const getItemCompletionRate = async ({
         isNotNull(sessions.percentComplete),
       );
 
+  const stats = viewerItemStats(whereCondition);
   const result = await db
     .select({
-      avg_completion: sql<number>`AVG(${sessions.percentComplete})`,
+      avg_completion: sql<number>`AVG(${stats.completion})`,
     })
-    .from(sessions)
-    .where(whereCondition);
+    .from(stats);
 
   return Number(result[0]?.avg_completion || 0);
 };
@@ -442,30 +443,30 @@ export const getItemUserStats = async ({
     whereConditions.push(exclusions.userExclusion);
   }
 
+  const stats = viewerItemStats(and(...whereConditions));
   const userStats = await db
     .select({
-      userId: sessions.userId,
+      userId: stats.userId,
       userName: users.name,
       userServerId: users.serverId,
       userCreatedAt: users.createdAt,
       userUpdatedAt: users.updatedAt,
-      watch_count: count(sessions.id),
-      total_watch_time: sum(sessions.playDuration),
-      completion_rate: sql<number>`AVG(${sessions.percentComplete})`,
-      first_watched: sql<string>`TO_CHAR(MIN(${sessions.startTime}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-      last_watched: sql<string>`TO_CHAR(MAX(${sessions.startTime}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      watch_count: sum(stats.plays),
+      total_watch_time: sum(stats.watchTime),
+      completion_rate: sql<number>`AVG(${stats.completion})`,
+      first_watched: sql<string>`TO_CHAR(MIN(${stats.firstStart}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      last_watched: sql<string>`TO_CHAR(MAX(${stats.lastStart}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
     })
-    .from(sessions)
-    .leftJoin(users, eq(sessions.userId, users.id))
-    .where(and(...whereConditions))
+    .from(stats)
+    .leftJoin(users, eq(stats.userId, users.id))
     .groupBy(
-      sessions.userId,
+      stats.userId,
       users.name,
       users.serverId,
       users.createdAt,
       users.updatedAt,
     )
-    .orderBy(desc(count(sessions.id)));
+    .orderBy(desc(sum(stats.plays)));
 
   // Map to expected format and handle missing users gracefully
   const result = userStats.map((stat) => {
@@ -566,7 +567,7 @@ export const getItemUserStats = async ({
 
     return {
       user: user,
-      watchCount: stat.watch_count,
+      watchCount: Number(stat.watch_count || 0),
       totalWatchTime: Number(stat.total_watch_time || 0),
       completionRate: Math.round((Number(stat.completion_rate) || 0) * 10) / 10,
       firstWatched: stat.first_watched,
