@@ -15,6 +15,7 @@ import type { NextRequest } from "next/server";
 import type { ItemUserStats } from "@/lib/db/items";
 import { getServer } from "@/lib/db/server";
 import { isUserAdmin } from "@/lib/db/users";
+import { viewerItemStats } from "@/lib/db/viewer-item-stats";
 
 export async function GET(
   request: NextRequest,
@@ -130,21 +131,18 @@ export async function GET(
     }
   }
 
-  // Build WHERE conditions
-  const whereConditions = [inArray(sessions.itemId, itemIdsToQuery)];
-
-  if (search) {
-    whereConditions.push(like(users.name, `%${search.trim()}%`));
-  }
+  const stats = viewerItemStats(inArray(sessions.itemId, itemIdsToQuery));
+  const completionRate = sql<number>`AVG(${stats.completion})`;
+  const searchCondition = search ? like(users.name, `%${search}%`) : undefined;
 
   // Build HAVING conditions for completion filter
   let havingCondition: SQL | undefined;
   if (completion === "completed") {
-    havingCondition = sql`AVG(${sessions.percentComplete}) >= 90`;
+    havingCondition = sql`${completionRate} >= 90`;
   } else if (completion === "partial") {
-    havingCondition = sql`AVG(${sessions.percentComplete}) >= 50 AND AVG(${sessions.percentComplete}) < 90`;
+    havingCondition = sql`${completionRate} >= 50 AND ${completionRate} < 90`;
   } else if (completion === "minimal") {
-    havingCondition = sql`AVG(${sessions.percentComplete}) < 50`;
+    havingCondition = sql`${completionRate} < 50`;
   }
 
   // Build ORDER BY clause
@@ -156,41 +154,41 @@ export async function GET(
       orderByClause = orderDirection(users.name);
       break;
     case "watchCount":
-      orderByClause = orderDirection(sql`COUNT(${sessions.id})`);
+      orderByClause = orderDirection(sum(stats.plays));
       break;
     case "totalWatchTime":
-      orderByClause = orderDirection(sql`SUM(${sessions.playDuration})`);
+      orderByClause = orderDirection(sum(stats.watchTime));
       break;
     case "completionRate":
-      orderByClause = orderDirection(sql`AVG(${sessions.percentComplete})`);
+      orderByClause = orderDirection(completionRate);
       break;
     default:
-      orderByClause = orderDirection(sql`MAX(${sessions.startTime})`);
+      orderByClause = orderDirection(sql`MAX(${stats.lastStart})`);
   }
 
   const offset = (page - 1) * pageSize;
 
   const countQueryBase = db
     .select({ count: count() })
-    .from(sessions)
-    .innerJoin(users, eq(sessions.userId, users.id))
-    .where(and(...whereConditions))
-    .groupBy(sessions.userId);
+    .from(stats)
+    .innerJoin(users, eq(stats.userId, users.id))
+    .where(searchCondition)
+    .groupBy(stats.userId);
 
   const dataQueryBase = db
     .select({
-      userId: sessions.userId,
+      userId: stats.userId,
       userName: users.name,
-      watchCount: count(sessions.id),
-      totalWatchTime: sum(sessions.playDuration),
-      completionRate: sql<number>`AVG(${sessions.percentComplete})`,
-      firstWatched: sql<Date>`MIN(${sessions.startTime})`,
-      lastWatched: sql<Date>`MAX(${sessions.startTime})`,
+      watchCount: sum(stats.plays),
+      totalWatchTime: sum(stats.watchTime),
+      completionRate,
+      firstWatched: sql<Date>`MIN(${stats.firstStart})`,
+      lastWatched: sql<Date>`MAX(${stats.lastStart})`,
     })
-    .from(sessions)
-    .innerJoin(users, eq(sessions.userId, users.id))
-    .where(and(...whereConditions))
-    .groupBy(sessions.userId, users.name);
+    .from(stats)
+    .innerJoin(users, eq(stats.userId, users.id))
+    .where(searchCondition)
+    .groupBy(stats.userId, users.name);
 
   const countQuery = havingCondition
     ? countQueryBase.having(havingCondition)
