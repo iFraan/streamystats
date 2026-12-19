@@ -36,9 +36,14 @@ const FormSchema = z.object({
 interface Props {
   server: ServerPublic;
   servers: ServerPublic[];
+  ssoFailed?: boolean;
 }
 
-export const SignInForm: React.FC<Props> = ({ server, servers }) => {
+export const SignInForm: React.FC<Props> = ({
+  server,
+  servers,
+  ssoFailed = false,
+}) => {
   const [loading, setLoading] = useState(false);
   const [quickConnect, setQuickConnect] = useState<{
     code: string;
@@ -135,6 +140,12 @@ export const SignInForm: React.FC<Props> = ({ server, servers }) => {
           <CardDescription>
             Log in to Streamystats by using your Jellyfin account
           </CardDescription>
+          {ssoFailed && (
+            <p className="text-sm text-destructive" role="alert">
+              Single sign-on couldn&apos;t log you in. Use your Jellyfin account
+              instead.
+            </p>
+          )}
         </CardHeader>
         <CardContent>
           <Form {...form}>

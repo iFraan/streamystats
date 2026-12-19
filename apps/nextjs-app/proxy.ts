@@ -6,6 +6,12 @@ import { basePath } from "@/lib/utils";
 import { getServer, getServers } from "./lib/db/server";
 import { jellyfinHeaders } from "./lib/jellyfin-auth";
 import { getInternalUrl } from "./lib/server-url";
+import {
+  getSsoUsername,
+  isPrefetch,
+  isSameSsoUser,
+  SSO_ATTEMPT_COOKIE,
+} from "./lib/sso-config";
 
 const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
@@ -70,6 +76,7 @@ interface SessionUser {
   name: string;
   serverId: number;
   isAdmin: boolean;
+  ssoUser?: string;
 }
 
 enum ResultType {
@@ -119,6 +126,32 @@ const ADMIN_ONLY_USER_SUB_PATHS = ["security"];
 const PUBLIC_PATHS = ["login", "reconnect"];
 
 const BASE_PATH_REGEX = basePath.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+/**
+ * Sends the browser to the single sign-on route, which signs it in as the
+ * user the reverse proxy vouched for and then returns it to `next`.
+ */
+const ssoRedirect = (
+  request: NextRequest,
+  serverId: string | number,
+  next: string,
+) => {
+  const url = new URL(`${basePath}/api/auth/sso`, request.url);
+  url.searchParams.set("serverId", String(serverId));
+  url.searchParams.set("next", next);
+  return NextResponse.redirect(url);
+};
+
+// nextUrl.pathname already leaves out the base path.
+const currentPath = (request: NextRequest) =>
+  `${request.nextUrl.pathname}${request.nextUrl.search}`;
+
+const clearAuthCookies = (response: NextResponse) => {
+  response.cookies.delete("streamystats-session");
+  response.cookies.delete("streamystats-token");
+  response.cookies.delete("streamystats-user"); // Clean up legacy cookie
+  return response;
+};
 
 /**
  * Parse URL pathname to extract server ID, page, and user name
@@ -189,6 +222,8 @@ const getSessionUser = async (
       name: payload.name as string,
       serverId: payload.serverId as number,
       isAdmin: payload.isAdmin as boolean,
+      ssoUser:
+        typeof payload.ssoUser === "string" ? payload.ssoUser : undefined,
     };
 
     if (
@@ -400,13 +435,40 @@ async function handleProxy(request: NextRequest) {
     return NextResponse.redirect(new URL(`${basePath}/not-found`, request.url));
   }
 
+  const ssoUsername = getSsoUsername(request.headers);
+  const canSignOn = ssoUsername !== null && !isPrefetch(request.headers);
+
+  // With single sign-on the password form is only a fallback: it shows when
+  // sign-on failed (sso=failed), which also stops a redirect loop.
+  if (
+    page === "login" &&
+    id &&
+    canSignOn &&
+    request.nextUrl.searchParams.get("sso") !== "failed"
+  ) {
+    return ssoRedirect(request, id, `/servers/${id}/dashboard`);
+  }
+
   // If the page is public, return the response
   if (page && PUBLIC_PATHS.includes(page)) {
     return NextResponse.next();
   }
 
   // Get user from signed session cookie
-  const sessionResult = await getSessionUser(request);
+  let sessionResult = await getSessionUser(request);
+
+  // A session started for someone other than the user the proxy vouches for
+  // now (a shared browser, or one from before sign-on) isn't theirs.
+  if (
+    sessionResult.type === ResultType.Success &&
+    ssoUsername &&
+    !isSameSsoUser(sessionResult.data.ssoUser, ssoUsername)
+  ) {
+    sessionResult = {
+      type: ResultType.Error,
+      error: "Session belongs to a different single sign-on user",
+    };
+  }
 
   // Handle server connectivity error
   if (sessionResult.type === ResultType.ServerConnectivityError) {
@@ -433,6 +495,12 @@ async function handleProxy(request: NextRequest) {
 
   // If the user is not logged in or has invalid credentials
   if (sessionResult.type === ResultType.Error) {
+    if (canSignOn) {
+      return clearAuthCookies(
+        ssoRedirect(request, id ?? servers[0].id, currentPath(request)),
+      );
+    }
+
     let redirectUrl: URL;
     if (id) {
       redirectUrl = new URL(`${basePath}/servers/${id}/login`, request.url);
@@ -445,20 +513,18 @@ async function handleProxy(request: NextRequest) {
       redirectUrl = new URL(`${basePath}/setup`, request.url);
     }
 
-    const response = NextResponse.redirect(redirectUrl);
-
     // Clear all auth cookies
-    response.cookies.delete("streamystats-session");
-    response.cookies.delete("streamystats-token");
-    response.cookies.delete("streamystats-user"); // Clean up legacy cookie
-
-    return response;
+    return clearAuthCookies(NextResponse.redirect(redirectUrl));
   }
 
   const session = sessionResult.data;
 
   // If the user is trying to access a server they are not a member of
   if (id && session.serverId !== Number(id)) {
+    // Sign on to that server directly, keeping the page that was asked for.
+    if (canSignOn) {
+      return ssoRedirect(request, id, currentPath(request));
+    }
     return NextResponse.redirect(
       new URL(`${basePath}/servers/${id}/login`, request.url),
     );
@@ -497,5 +563,10 @@ async function handleProxy(request: NextRequest) {
   }
 
   // Allow the request to proceed
-  return NextResponse.next();
+  const response = NextResponse.next();
+  // Signed in and working: sign-on attempts start counting from zero again.
+  if (request.cookies.has(SSO_ATTEMPT_COOKIE)) {
+    response.cookies.delete(SSO_ATTEMPT_COOKIE);
+  }
+  return response;
 }

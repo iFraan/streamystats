@@ -29,6 +29,12 @@ export interface SessionUser {
   name: string;
   serverId: number;
   isAdmin: boolean;
+  /**
+   * The user the single sign-on proxy vouched for when this session started.
+   * The proxy middleware drops the session when the proxy later sends a
+   * different one, so a shared browser can't keep the last person's session.
+   */
+  ssoUser?: string;
 }
 
 interface SessionPayload extends JWTPayload {
@@ -36,6 +42,7 @@ interface SessionPayload extends JWTPayload {
   name: string;
   serverId: number;
   isAdmin: boolean;
+  ssoUser?: string;
 }
 
 /**
@@ -48,6 +55,7 @@ export async function createSession(user: SessionUser): Promise<void> {
     name: user.name,
     serverId: user.serverId,
     isAdmin: user.isAdmin,
+    ...(user.ssoUser ? { ssoUser: user.ssoUser } : {}),
   })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -102,6 +110,9 @@ const readSession = cache(
         name: payload.name,
         serverId: payload.serverId,
         isAdmin: payload.isAdmin,
+        ...(typeof payload.ssoUser === "string"
+          ? { ssoUser: payload.ssoUser }
+          : {}),
       };
     } catch {
       // Invalid signature, expired, or malformed token

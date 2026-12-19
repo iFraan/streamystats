@@ -18,6 +18,7 @@ import { cookies } from "next/headers";
 import { jellyfinHeaders } from "@/lib/jellyfin-auth";
 import { getInternalUrl } from "../server-url";
 import { destroySession, getSession } from "../session";
+import { getSsoConfig } from "../sso-config";
 import {
   mapWatchTimePerWeekDayByType,
   type WatchTimePerWeekDayByType,
@@ -463,8 +464,14 @@ export const getUserActivityPerDay = async ({
   return activityMap;
 };
 
-export const logout = async (): Promise<void> => {
+/**
+ * Ends the Streamystats session. With single sign-on the browser must also
+ * leave the reverse proxy's session, or the next page load signs it straight
+ * back in, so the caller gets the proxy's logout URL to go to.
+ */
+export const logout = async (): Promise<{ redirectTo: string | null }> => {
   await destroySession();
+  return { redirectTo: getSsoConfig()?.logoutUrl ?? null };
 };
 
 /**
