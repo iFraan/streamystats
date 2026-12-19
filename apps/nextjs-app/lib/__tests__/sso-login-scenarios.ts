@@ -140,4 +140,31 @@ await expectFailure(
   /different user/,
 );
 
+// A refusal stops before Quick Connect creates a device for the user, and
+// it is asked about the user Jellyfin matched, not the name the proxy sent.
+fakeJellyfin({});
+const refusedFor: string[] = [];
+const refused = await authenticateAsUser({
+  server,
+  username: "MELANY",
+  device,
+  refuse: async (userId) => {
+    refusedFor.push(userId);
+    return "account was merged";
+  },
+});
+assert.deepEqual(refused, { ok: false, error: "account was merged" });
+assert.deepEqual(refusedFor, ["u-mel"]);
+assert.ok(!calls.some((c) => c.path.startsWith("/QuickConnect/Initiate")));
+
+// A null answer lets the sign-on go ahead.
+fakeJellyfin({});
+const allowed = await authenticateAsUser({
+  server,
+  username: "melany",
+  device,
+  refuse: async () => null,
+});
+assert.equal(allowed.ok, true);
+
 process.exit(0);

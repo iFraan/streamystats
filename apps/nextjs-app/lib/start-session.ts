@@ -1,9 +1,10 @@
 import "server-only";
 import { getMergedUserTarget } from "@streamystats/database";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { shouldUseSecureCookies } from "@/lib/secure-cookies";
 import { createSession } from "./session";
+import { getSsoUsername } from "./sso-config";
 
 export type JellyfinAuthenticationResult = {
   AccessToken: string;
@@ -32,12 +33,17 @@ export const startSession = async (
   const secure = await shouldUseSecureCookies();
   const maxAge = 30 * 24 * 60 * 60;
 
+  // Remember who the proxy vouched for, also on a password sign-in: that is
+  // the fallback when sign-on fails, and it mustn't loop back to sign-on.
+  const ssoUser = getSsoUsername(await headers()) ?? undefined;
+
   // Create signed session (tamper-proof)
   await createSession({
     id: user.Id,
     name: user.Name,
     serverId,
     isAdmin,
+    ssoUser,
   });
 
   // Store Jellyfin access token separately for API calls

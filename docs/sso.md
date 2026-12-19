@@ -17,7 +17,14 @@ Jellyfin password.
    normal session and a real Jellyfin token for that user, bound to a new
    Jellyfin device.
 4. If anything fails, the browser lands on the login page with
-   `?sso=failed`, which shows the password form instead of retrying.
+   `?sso=failed`, which shows the password form instead of retrying. The
+   route also gives up after a few attempts that didn't leave a working
+   session (for example when the browser blocks cookies), so it never loops.
+
+The session remembers which user the proxy vouched for. When the proxy later
+sends someone else (two people sharing a browser), that session is dropped and
+the new user signs on. A password sign-in on the fallback form is bound to the
+proxy's user the same way. Link prefetches never sign on.
 
 Quick Connect must be enabled on the Jellyfin server.
 
@@ -43,6 +50,16 @@ http:
       headers:
         customRequestHeaders:
           X-Streamystats-Sso-Secret: "<SSO_PROXY_SECRET>"
+    # An empty value removes the header. Routes that skip forwardAuth would
+    # otherwise pass a client's own X-Auth-User and secret straight through.
+    # Cookie goes too, so a browser can't add a token header to reach the API
+    # with its session cookie after the proxy stopped letting it in.
+    streamystats-strip-sso:
+      headers:
+        customRequestHeaders:
+          X-Auth-User: ""
+          X-Streamystats-Sso-Secret: ""
+          Cookie: ""
   routers:
     streamystats:
       rule: "Host(`streamystats.example.com`)"
@@ -50,10 +67,12 @@ http:
       # home-auth: a forwardAuth middleware whose authResponseHeaders
       # include X-Auth-User, so a client can't supply its own.
       middlewares: [home-auth, streamystats-sso-secret]
-    # API clients (Streamyfin, scripts) authenticate with Jellyfin tokens and
-    # can't do a browser login. Let /api through, except the sign-on route.
+    # API clients (Streamyfin, scripts) authenticate with a Jellyfin token or
+    # API key in Authorization and can't do a browser login. Only those skip
+    # the proxy; the app's own /api calls use cookies and stay behind it.
     streamystats-api:
-      rule: "Host(`streamystats.example.com`) && PathPrefix(`/api/`) && !Path(`/api/auth/sso`)"
+      rule: "Host(`streamystats.example.com`) && PathPrefix(`/api/`) && !PathPrefix(`/api/auth/sso`) && HeaderRegexp(`Authorization`, `.+`)"
       priority: 1000
       service: streamystats
+      middlewares: [streamystats-strip-sso]
 ```

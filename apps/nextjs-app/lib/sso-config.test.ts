@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import {
   getSsoConfig,
   getSsoUsername,
+  isPrefetch,
+  isSameSsoUser,
   SSO_SECRET_HEADER,
   safeNextPath,
 } from "./sso-config";
@@ -82,17 +84,67 @@ describe("getSsoUsername", () => {
       ),
     ).toBeNull();
   });
+
+  // The secret is hashed before comparing, so a length mismatch must still
+  // end in a rejection rather than a throw from timingSafeEqual.
+  test("rejects a wrong secret of a different length", () => {
+    for (const secret of ["x", "proxy-secret-but-much-longer", ""]) {
+      expect(
+        getSsoUsername(
+          headers({ [SSO_SECRET_HEADER]: secret, "X-Auth-User": "Mel" }),
+          config,
+        ),
+      ).toBeNull();
+    }
+  });
+});
+
+describe("isPrefetch", () => {
+  test.each([
+    { "next-router-prefetch": "1" },
+    { "next-router-segment-prefetch": "/_tree" },
+    { Purpose: "prefetch" },
+    { "Sec-Purpose": "prefetch;prerender" },
+  ])("is true for %p", (values) => {
+    expect(isPrefetch(headers(values))).toBe(true);
+  });
+
+  // RSC: 1 is also sent on real client navigations, which may sign on.
+  test.each([{}, { accept: "text/html" }, { RSC: "1" }])(
+    "is false for %p",
+    (values) => {
+      expect(isPrefetch(headers(values))).toBe(false);
+    },
+  );
+});
+
+describe("isSameSsoUser", () => {
+  test("matches without case", () => {
+    expect(isSameSsoUser("melany", "Melany")).toBe(true);
+    expect(isSameSsoUser("MELANY", "melany")).toBe(true);
+  });
+
+  test("rejects another user or a session without one", () => {
+    expect(isSameSsoUser("alice", "Bob")).toBe(false);
+    expect(isSameSsoUser(undefined, "Bob")).toBe(false);
+    expect(isSameSsoUser(null, "Bob")).toBe(false);
+    expect(isSameSsoUser("", "Bob")).toBe(false);
+  });
 });
 
 describe("safeNextPath", () => {
   const fallback = "/servers/1/dashboard";
 
-  test.each(["/servers/1/dashboard", "/servers/2/items/abc?tab=cast", "/"])(
-    "keeps the same-origin path %p",
-    (path) => {
-      expect(safeNextPath(path, fallback)).toBe(path);
-    },
-  );
+  test.each([
+    "/servers/1/dashboard",
+    "/servers/2/items/abc?tab=cast",
+    "/",
+    // Only the path counts; an API path in the query is harmless.
+    "/servers/1/history?next=/api/x",
+    "/apiary",
+  ])("keeps the same-origin path %p", (path) => {
+    expect(safeNextPath(path, fallback)).toBe(path);
+  });
 
   test.each([
     null,
@@ -105,6 +157,11 @@ describe("safeNextPath", () => {
     "/servers/1\\..\\x",
     "/servers/1\n/x",
     "javascript:alert(1)",
+    "/api",
+    "/api/auth/sso?x=1",
+    "/API/x",
+    "/%61pi/auth/sso",
+    "/%E0%A4%A",
   ])("falls back for %p", (path) => {
     expect(safeNextPath(path, fallback)).toBe(fallback);
   });

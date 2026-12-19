@@ -17,3 +17,11 @@ test("single sign-on gets a Jellyfin token for the proxied user through Quick Co
 test("the proxy sends proxied browsers without a session to single sign-on", () => {
   runScenario("lib/__tests__/proxy-sso-scenarios.ts");
 });
+
+test("the proxy builds sign-on redirects under a base path", () => {
+  runScenario("lib/__tests__/proxy-sso-basepath-scenarios.ts");
+});
+
+test("the sign-on route counts attempts, signs on and redirects relatively", () => {
+  runScenario("lib/__tests__/sso-route-scenarios.ts");
+});

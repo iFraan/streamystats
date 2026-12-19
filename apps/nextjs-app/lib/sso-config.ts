@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 /**
  * Header the reverse proxy adds to every request it forwards. Streamystats is
@@ -6,6 +6,14 @@ import { timingSafeEqual } from "node:crypto";
  * header; requiring a secret only the proxy knows keeps those requests out.
  */
 export const SSO_SECRET_HEADER = "x-streamystats-sso-secret";
+
+/**
+ * Counts sign-on attempts that didn't end in a working session. The sign-on
+ * route gives up after a few, so a session that never sticks (cookies blocked,
+ * a token Jellyfin keeps rejecting) can't loop and mint a device every time.
+ */
+export const SSO_ATTEMPT_COOKIE = "streamystats-sso-attempt";
+export const MAX_SSO_ATTEMPTS = 3;
 
 export type SsoConfig = {
   userHeader: string;
@@ -27,10 +35,11 @@ export function getSsoConfig(env: Env = process.env): SsoConfig | null {
   return { userHeader, proxySecret, logoutUrl: logoutUrl || null };
 }
 
+// Hashing first gives both sides the same length, so the comparison doesn't
+// return early on a length mismatch and reveal how long the secret is.
 function safeEqual(presented: string, expected: string): boolean {
-  const a = Buffer.from(presented);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+  const digest = (value: string) => createHash("sha256").update(value).digest();
+  return timingSafeEqual(digest(presented), digest(expected));
 }
 
 /**
@@ -49,6 +58,28 @@ export function getSsoUsername(
   return username || null;
 }
 
+/** Jellyfin compares usernames without case, so the proxy's can differ in case. */
+export function isSameSsoUser(
+  sessionUser: string | null | undefined,
+  proxyUser: string,
+): boolean {
+  return (
+    typeof sessionUser === "string" &&
+    sessionUser.toLowerCase() === proxyUser.toLowerCase()
+  );
+}
+
+/**
+ * Next.js prefetches every link on a page. Those must never sign on: a page
+ * full of links would start one Quick Connect login per link, all at once.
+ */
+export function isPrefetch(headers: Headers): boolean {
+  if (headers.has("next-router-prefetch")) return true;
+  if (headers.has("next-router-segment-prefetch")) return true;
+  const purpose = `${headers.get("purpose") ?? ""} ${headers.get("sec-purpose") ?? ""}`;
+  return purpose.toLowerCase().includes("prefetch");
+}
+
 /**
  * Where to send the user after signing in. Only same-origin paths are kept,
  * so the parameter can't turn the sign-in route into an open redirect.
@@ -60,6 +91,15 @@ export function safeNextPath(
   if (!value?.startsWith("/")) return fallback;
   if (value.startsWith("//") || value.startsWith("/\\")) return fallback;
   if (value.includes("\\") || hasControlCharacter(value)) return fallback;
+  // Pages only: an API route here could chain sign-on into another sign-on.
+  // Decoded, so "/%61pi/" doesn't slip past.
+  let path: string;
+  try {
+    path = decodeURIComponent(value.split(/[?#]/, 1)[0] ?? "").toLowerCase();
+  } catch {
+    return fallback;
+  }
+  if (path === "/api" || path.startsWith("/api/")) return fallback;
   return value;
 }
 

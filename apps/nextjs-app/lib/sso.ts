@@ -50,10 +50,16 @@ export async function authenticateAsUser({
   server,
   username,
   device,
+  refuse,
 }: {
   server: SsoServer;
   username: string;
   device: JellyfinDevice;
+  /**
+   * Checked once the Jellyfin user is known, before Quick Connect creates a
+   * device for them. Returns why they can't sign in, or null.
+   */
+  refuse?: (userId: string) => Promise<string | null>;
 }): Promise<SsoLoginResult> {
   const base = getInternalUrl(server).replace(/\/+$/, "");
 
@@ -84,6 +90,10 @@ export async function authenticateAsUser({
       ok: false,
       error: `No single enabled Jellyfin user named "${username}"`,
     };
+  }
+  const refusal = await refuse?.(user.Id);
+  if (refusal) {
+    return { ok: false, error: refusal };
   }
 
   const initiate = await fetch(`${base}/QuickConnect/Initiate`, {
