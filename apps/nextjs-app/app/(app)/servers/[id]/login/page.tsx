@@ -6,18 +6,27 @@ import { SignInForm } from "./SignInForm";
 
 export default async function Page({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ sso?: string | string[] }>;
 }) {
   return (
     <Suspense fallback={<LoginSkeleton />}>
-      <LoginContent params={params} />
+      <LoginContent params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function LoginContent({ params }: { params: Promise<{ id: string }> }) {
+async function LoginContent({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ sso?: string | string[] }>;
+}) {
   const { id } = await params;
+  const { sso } = await searchParams;
   const server = await getServer({ serverId: id });
   const servers = await getServers();
 
@@ -25,7 +34,13 @@ async function LoginContent({ params }: { params: Promise<{ id: string }> }) {
     redirect("/not-found");
   }
 
-  return <SignInForm server={server} servers={servers} />;
+  return (
+    <SignInForm
+      server={server}
+      servers={servers}
+      ssoFailed={sso === "failed"}
+    />
+  );
 }
 
 function LoginSkeleton() {

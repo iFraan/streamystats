@@ -6,6 +6,7 @@ import { basePath } from "@/lib/utils";
 import { getServer, getServers } from "./lib/db/server";
 import { jellyfinHeaders } from "./lib/jellyfin-auth";
 import { getInternalUrl } from "./lib/server-url";
+import { getSsoUsername } from "./lib/sso-config";
 
 const SECURITY_HEADERS: Record<string, string> = {
   "X-Content-Type-Options": "nosniff",
@@ -119,6 +120,30 @@ const ADMIN_ONLY_USER_SUB_PATHS = ["security"];
 const PUBLIC_PATHS = ["login", "reconnect"];
 
 const BASE_PATH_REGEX = basePath.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+
+/**
+ * Sends the browser to the single sign-on route, which signs it in as the
+ * user the reverse proxy vouched for and then returns it to `next`.
+ */
+const ssoRedirect = (
+  request: NextRequest,
+  serverId: string | number,
+  next: string,
+) => {
+  const url = new URL(`${basePath}/api/auth/sso`, request.url);
+  url.searchParams.set("serverId", String(serverId));
+  url.searchParams.set("next", next);
+  return NextResponse.redirect(url);
+};
+
+const pathWithoutBasePath = (request: NextRequest) => {
+  const { pathname, search } = request.nextUrl;
+  const path =
+    basePath && pathname.startsWith(basePath)
+      ? pathname.slice(basePath.length) || "/"
+      : pathname;
+  return `${path}${search}`;
+};
 
 /**
  * Parse URL pathname to extract server ID, page, and user name
@@ -400,6 +425,19 @@ async function handleProxy(request: NextRequest) {
     return NextResponse.redirect(new URL(`${basePath}/not-found`, request.url));
   }
 
+  const ssoUsername = getSsoUsername(request.headers);
+
+  // With single sign-on the password form is only a fallback: it shows when
+  // sign-on failed (sso=failed), which also stops a redirect loop.
+  if (
+    page === "login" &&
+    id &&
+    ssoUsername &&
+    request.nextUrl.searchParams.get("sso") !== "failed"
+  ) {
+    return ssoRedirect(request, id, `/servers/${id}/dashboard`);
+  }
+
   // If the page is public, return the response
   if (page && PUBLIC_PATHS.includes(page)) {
     return NextResponse.next();
@@ -433,6 +471,18 @@ async function handleProxy(request: NextRequest) {
 
   // If the user is not logged in or has invalid credentials
   if (sessionResult.type === ResultType.Error) {
+    if (ssoUsername) {
+      const response = ssoRedirect(
+        request,
+        id ?? servers[0].id,
+        pathWithoutBasePath(request),
+      );
+      response.cookies.delete("streamystats-session");
+      response.cookies.delete("streamystats-token");
+      response.cookies.delete("streamystats-user");
+      return response;
+    }
+
     let redirectUrl: URL;
     if (id) {
       redirectUrl = new URL(`${basePath}/servers/${id}/login`, request.url);

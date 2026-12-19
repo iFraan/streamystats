@@ -86,7 +86,11 @@ export const UserMenu: React.FC<Props> = ({ me, server }) => {
             setLoading(true);
             // Handle logout by removing cookie from server
             // Redirect to login page
-            await logout();
+            const { redirectTo } = await logout();
+            if (redirectTo) {
+              window.location.assign(redirectTo);
+              return;
+            }
             toast.success("Logged out successfully");
             router.push(`/servers/${id}/login`);
             setLoading(false);
